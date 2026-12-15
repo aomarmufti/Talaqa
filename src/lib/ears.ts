@@ -7,7 +7,10 @@
 // The microphone is cut into phrases at the reader's pauses. The phrase being read is re-read every
 // ~250 ms, so words light up while the child is still speaking; when the child pauses, the phrase
 // is read once more and locked in.
+import { audioCtor, openMic, primeAudio } from "./mic.ts";
 import type { MicProblem } from "./speech.ts";
+
+export { primeAudio };
 
 const LIB = "https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2";
 const MODEL = "onnx-community/moonshine-tiny-ar-ONNX";
@@ -66,15 +69,10 @@ const E = {
   progress: new Set<(pct: number) => void>(),
   onText: null as ((job: Job, text: string) => void) | null,
   onFail: null as (() => void) | null,
-  ctx: null as AudioContext | null,
 };
 
-type AudioCtor = typeof AudioContext;
-const AC = (): AudioCtor | undefined =>
-  window.AudioContext ?? (window as unknown as { webkitAudioContext?: AudioCtor }).webkitAudioContext;
-
 export function earsSupported(): boolean {
-  return !E.failed && typeof Worker !== "undefined" && typeof WebAssembly !== "undefined" && !!navigator.mediaDevices?.getUserMedia && !!AC();
+  return !E.failed && typeof Worker !== "undefined" && typeof WebAssembly !== "undefined" && !!navigator.mediaDevices?.getUserMedia && !!audioCtor();
 }
 export const earsReady = () => E.ready;
 
@@ -110,13 +108,6 @@ export function loadEars(onProgress?: (pct: number) => void): Promise<void> {
 /** Fetches the model while the child looks at the page, so the first read starts at once. */
 export function preloadEars(): void {
   if (earsSupported() && !E.loading) setTimeout(() => { if (!E.loading) void loadEars().catch(() => {}); }, 600);
-}
-
-/** One audio context for every read, created and resumed inside the tap: Safari only starts audio from a gesture. */
-export function primeAudio(): AudioContext {
-  if (!E.ctx) E.ctx = new (AC()!)();
-  void E.ctx.resume().catch(() => {});
-  return E.ctx;
 }
 
 // One job at a time. A phrase's final read always runs; of the in-progress reads only the newest is kept.
@@ -185,20 +176,7 @@ export async function listenOnDevice(
   };
   E.onFail = () => { if (live) { live = false; onFail(); } };
 
-  let stream: MediaStream;
-  try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-  } catch (e) {
-    onProblem((e as { name?: string })?.name === "NotAllowedError" ? "denied" : "error");
-    return { stop() {}, finish: () => Promise.resolve() };
-  }
-  const ctx = primeAudio();
-  if (ctx.state !== "running") { try { await ctx.resume(); } catch { /* resumes on the next tap */ } }
-  const src = ctx.createMediaStreamSource(stream);
-  const ratio = ctx.sampleRate / 16000;
-
-  // The whole read at 16 kHz mono (a 3-minute read is about 11 MB).
-  let pcm = new Float32Array(16000 * 60), n = 0, carry = new Float32Array(0), pos = 0;
+  let pcm = new Float32Array(16000 * 60), n = 0;
   let f = 0, floor = 0.004, loud = 0, quiet = 0, segId = 0, lastTick = 0;
   let seg: { id: number; from: number } | null = null;
   const endFrames = Math.round(VAD.endMs / 20), pre = Math.round((VAD.preMs / 1000) * 16000);
@@ -240,52 +218,15 @@ export async function listenOnDevice(
       }
     }
   };
-  // Resample to 16 kHz by averaging, carrying the fraction across chunks.
-  const pushRaw = (x: Float32Array) => {
+  const mic = await openMic((x) => {
     if (!live) return;
-    const raw = new Float32Array(carry.length + x.length);
-    raw.set(carry);
-    raw.set(x, carry.length);
-    while (pos + ratio <= raw.length) {
-      const a = Math.floor(pos), b = Math.max(a + 1, Math.floor(pos + ratio));
-      let sum = 0;
-      for (let i = a; i < b; i++) sum += raw[i];
-      if (n === pcm.length) { const g = new Float32Array(pcm.length * 2); g.set(pcm); pcm = g; }
-      pcm[n++] = sum / (b - a);
-      pos += ratio;
-    }
-    const keep = Math.floor(pos);
-    carry = raw.slice(keep);
-    pos -= keep;
+    if (n + x.length > pcm.length) { const g = new Float32Array(Math.max(pcm.length * 2, n + x.length)); g.set(pcm); pcm = g; }
+    pcm.set(x, n);
+    n += x.length;
     vadStep();
-  };
-
-  // Capture: an AudioWorklet where there is one, else the older ScriptProcessor.
-  let node: AudioNode;
-  const sink = ctx.createGain();
-  sink.gain.value = 0;
-  sink.connect(ctx.destination);
-  try {
-    const code = `class Tap extends AudioWorkletProcessor { constructor(){ super(); this.b = new Float32Array(2048); this.n = 0; }
-      process(i){ const c = i[0] && i[0][0]; if (c) for (let k = 0; k < c.length; k++) { this.b[this.n++] = c[k]; if (this.n === this.b.length) { this.port.postMessage(this.b.slice()); this.n = 0; } } return true; } }
-      registerProcessor("talaqa-tap", Tap);`;
-    await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([code], { type: "text/javascript" })));
-    const w = new AudioWorkletNode(ctx, "talaqa-tap");
-    w.port.onmessage = (e: MessageEvent<Float32Array>) => pushRaw(e.data);
-    node = w;
-  } catch {
-    const sp = ctx.createScriptProcessor(2048, 1, 1);
-    sp.onaudioprocess = (e) => pushRaw(e.inputBuffer.getChannelData(0).slice());
-    node = sp;
-  }
-  src.connect(node);
-  node.connect(sink);
-
-  const release = () => {
-    try { src.disconnect(); node.disconnect(); sink.disconnect(); } catch { /* already disconnected */ }
-    stream.getTracks().forEach((t) => t.stop());
-    void ctx.suspend().catch(() => {});
-  };
+  }, onProblem);
+  if (!mic) return { stop() {}, finish: () => Promise.resolve() };
+  const release = () => mic.release();
   return {
     stop() {
       if (!live && !done) return;

@@ -28,16 +28,19 @@ src/
   styles/
 supabase/
   migrations/     schema, RLS policies, triggers, library stories
-  functions/      student, write-story, _shared (scoring.ts is shared with the browser)
+  functions/      student, write-story, listen, _shared (scoring.ts is shared with the browser)
 tests/            scoring unit tests, database and RLS tests
 legacy/           the original single-file prototype, kept for reference
 ```
 
 ### How a read is scored and stored
-1. An open Arabic speech model (Moonshine tiny Arabic, about 31 MB, downloaded once and cached) turns
-   the child's voice into text **on the device**, in a Web Worker (`src/lib/ears.ts`). No audio leaves the
-   device or is stored. If the model can't load, the browser's own recogniser is used instead. See
-   [docs/speech-models.md](docs/speech-models.md) for how it was chosen.
+1. The microphone is streamed to ElevenLabs' realtime speech-to-text (Scribe v3 Live), which sends the
+   words back as they are spoken (`src/lib/cloud.ts`). The browser never holds the ElevenLabs key: the
+   `listen` function hands it a single-use pass for each read, and holds each caller to an hourly number.
+   Where that isn't set up or fails, an open Arabic speech model (Moonshine tiny Arabic, about 31 MB)
+   listens **on the device** instead (`src/lib/ears.ts`). It is slower, but no audio leaves the device.
+   If that can't load either, the browser's own recogniser is used. See
+   [docs/speech-models.md](docs/speech-models.md) for how they compare.
 2. The browser scores the transcript live, so the words light up as the child reads.
 3. When the child finishes, the transcript goes to the `student` function. That function scores it
    again with the same module (`supabase/functions/_shared/scoring.ts`), and the server's result
@@ -88,9 +91,17 @@ You need a Supabase project, an Anthropic API key and this GitHub repository.
    ```bash
    supabase functions deploy write-story
    ```
-4. Add the Anthropic API key as a function secret:
+   ```bash
+   supabase functions deploy listen
+   ```
+4. Add the API keys as function secrets. The Anthropic key powers "Write with Claude"; the ElevenLabs
+   key (from elevenlabs.io → Developers → API Keys, with only Speech to Text allowed) powers the fast
+   listener. Without it, reading falls back to the slower on-device listener.
    ```bash
    supabase secrets set ANTHROPIC_API_KEY=<your key>
+   ```
+   ```bash
+   supabase secrets set ELEVENLABS_API_KEY=<your key>
    ```
    Optionally, limit which sites may call the functions:
    ```bash
@@ -149,17 +160,19 @@ The in-app page `/app/#/privacy` explains to schools what is stored and where. I
 - **Teachers:** name and email.
 - **Children:** first names, a PIN, a level and a home dialect.
 - **Reads:** the recogniser's text and the scores.
-- **Never stored:** audio.
+- **Never stored:** audio. While a child reads, the audio is streamed to ElevenLabs to be turned into
+  text; ElevenLabs may keep it under its own retention policy unless the plan has zero retention.
 - **Claude** receives only the level, topic, focus sound and dialect, never children's names or reads.
 - **Deletion:** deleting a child deletes all of that child's reads, and deleting a class deletes everything in it.
 
 ## Honest limits
-- The speech model was trained on adults and can quietly "correct" a misread into the real word (it
+- The speech models were trained on adults and can quietly "correct" a misread into the real word (it
   sometimes hears دهب and writes ذهب), so some slips go unheard. A model fine-tuned on children reading
   Arabic is the next step.
-- The model runs on the device. Only when it can't load does Talaqa fall back to the browser's
-  recogniser, which in Chrome and Edge sends audio to Google's or Microsoft's speech service, and in Safari
-  to Apple's. Schools should check that this fits their policy.
+- The fast listener sends children's audio to ElevenLabs. The on-device fallback keeps it on the
+  device; the last fallback, the browser's recogniser, sends it to Google or Microsoft (Chrome, Edge)
+  or Apple (Safari). Schools should check that this fits their policy.
+- ElevenLabs' accuracy on children reading Arabic hasn't been measured yet (see docs/speech-models.md).
 - Speech-to-text can't check short vowels or case endings yet. That needs phoneme-level scoring.
 - Benchmarks are provisional until Arabic reading norms by grade exist.
 - Classroom noise: headsets and a quiet corner work best.
