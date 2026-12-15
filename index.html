@@ -331,6 +331,8 @@ html[lang="ar"] .msg .e{border-top:1px solid var(--line);padding-top:10px}
 .modal.on{display:flex;animation:viewIn .35s var(--ease)}
 .sheet{background:var(--paper);border-radius:28px;width:min(880px,100%);padding:28px 30px;box-shadow:0 40px 90px -30px rgba(0,0,0,.45)}
 .sheet h1{font-size:26px;margin:0 0 4px;letter-spacing:-.02em;font-weight:600}
+.mic-ways{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:6px 0 4px}
+.mic-ways a{text-decoration:none}.mic-ways a.btn{color:var(--ink)}
 .sheet h4{margin:20px 0 6px;font-size:15px;color:var(--ink-2);font-weight:600}
 .sheet .meta{color:var(--ink-3);font-size:14px}
 .sheet .bar{display:flex;justify-content:flex-end;gap:8px;margin-bottom:6px}
@@ -711,6 +713,9 @@ function speakWord(w, o){
   if(!('speechSynthesis' in window)) return; speechSynthesis.cancel(); ensureVoice().then(ok=>{ if(ok) say(w, o||{pitch:1, rate:.75}); else toast(L('No Arabic voice on this device. Try Microsoft Edge, or a Mac or iPad.','لا يوجد صوت عربي على هذا الجهاز. جرّب Microsoft Edge أو جهاز Mac أو iPad.')); }); }
 
 /* ================= microphone ================= */
+// Where Talaqa runs outside the Claude viewer: the same file, hosted by GitHub Pages, and its download.
+const TALAQA_WEB = 'https://aomarmufti.github.io/Talaqa/';
+const TALAQA_ZIP = 'https://github.com/aomarmufti/Talaqa/archive/refs/heads/main.zip';
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 function micBlock(){
   if(!SR) return 'browser';
@@ -732,7 +737,7 @@ function wireDictation(d){
     if(state==='listening' && !session.heard){ session.heard=true; session.t0=performance.now(); S.notice=null; document.querySelector('#v-student .notice')?.remove(); }
     if(state==='idle' && !session.stopping){
       if(['viewer_stopped','hidden','time_limit'].includes(reason) && session.heard){ session.tEnd=performance.now(); stopSession(false); }
-      else { stopSession(true); setScreen('read'); openModal(micSheet, 'd_'+(reason||'upstream_error')); }
+      else { if(reason==='unavailable') CAP.dictNoAr=true; stopSession(true); setScreen('read'); openModal(micSheet, 'd_'+(reason||'upstream_error')); }
     }
   });
 }
@@ -1031,15 +1036,15 @@ function silentRun(my, evts, end, from, show){
 
 /* ----- live microphone ----- */
 function runLive(){
-  if(CAP.dict){
+  if(CAP.dict && !CAP.dictNoAr){
     const p = CAP.dict.start({language:'ar'});
     S.notice = L('Allow the microphone if Claude asks, then start reading.','اسمح بالميكروفون إن طلب Claude ذلك، ثم ابدأ القراءة.');
     startSession('live');
     const my = session; my.dict = true;
-    p.catch(e=>{ if(session!==my || my.stopping) return; stopSession(true); setScreen('read'); openModal(micSheet, 'd_'+((e&&e.code)||'upstream_error')); });
+    p.catch(e=>{ if(e && e.code==='unavailable') CAP.dictNoAr=true; if(session!==my || my.stopping) return; stopSession(true); setScreen('read'); openModal(micSheet, 'd_'+((e&&e.code)||'upstream_error')); });
     return;
   }
-  const why = micBlock();
+  const why = CAP.dictNoAr ? 'd_unavailable' : micBlock();
   if(why){ openModal(micSheet, why); return; }
   S.notice = null;
   startSession('live');
@@ -1067,19 +1072,24 @@ function micSheet(why){
     denied: L('Microphone permission was blocked. Allow it from the icon in the address bar, then try again.','تم حظر إذن الميكروفون. اسمح به من الرمز في شريط العنوان، ثم حاول مجددًا.'),
     d_not_granted: L("Claude's dictation is switched off for this page, or the browser blocks the microphone. You can turn it on from the page's Permissions menu.",'إملاء Claude مُعطّل لهذه الصفحة، أو أن المتصفح يحظر الميكروفون. يمكنك تفعيله من قائمة الأذونات في الصفحة.'),
     d_dismissed: L('The microphone question was closed. Press "Read it myself" again to answer it.','أُغلق سؤال الميكروفون. اضغط «سأقرأ بنفسي» مرة أخرى للإجابة عنه.'),
-    d_unavailable: L("Claude's dictation isn't available in Arabic for this account yet.",'إملاء Claude غير متاح بالعربية لهذا الحساب بعد.'),
+    d_unavailable: L("Claude's built-in dictation doesn't take Arabic for this account yet, and the Claude viewer doesn't let pages use the microphone directly. In its own browser tab, Talaqa uses Chrome's speech recognition, which understands Arabic.",'إملاء Claude المدمج لا يدعم العربية لهذا الحساب بعد، ونافذة Claude لا تسمح للصفحات باستخدام الميكروفون مباشرة. أما في تبويب مستقل، فتستخدم «طلاقة» التعرّف على الكلام في Chrome، وهو يفهم العربية.'),
     d_rate_limited: L('The microphone is busy right now. Wait a moment, then try again.','الميكروفون مشغول الآن. انتظر قليلًا ثم حاول مجددًا.'),
     d_upstream_error: L("The microphone or Claude's speech service didn't respond. Try again in a moment.",'لم يستجب الميكروفون أو خدمة الكلام في Claude. حاول مجددًا بعد قليل.'),
   }[why] || L("The microphone or Claude's speech service didn't respond. Try again in a moment.",'لم يستجب الميكروفون أو خدمة الكلام في Claude. حاول مجددًا بعد قليل.');
   if(why.startsWith('d_') && why!=='d_unavailable') return `<div class="bar"><button class="iconbtn" data-act="closeModal" aria-label="${L('Close','إغلاق')}">${I.close}</button></div>
     <h1>${L('Read it yourself','اقرأ بنفسك')}</h1><p>${msg}</p>
     <p class="meta">${L('Until then, "Listen to Hala read" shows the whole experience.','حتى ذلك الحين، يعرض زر «استمع إلى هالة تقرأ» التجربة كاملة.')}</p>`;
+  let framed = true; try{ framed = window.top !== window.self; }catch(e){}
   return `<div class="bar"><button class="iconbtn" data-act="closeModal" aria-label="${L('Close','إغلاق')}">${I.close}</button></div>
     <h1>${L('Read it yourself','اقرأ بنفسك')}</h1><p>${msg}</p>
     <h4>${L('To read aloud with your own voice','لتقرأ بصوتك')}</h4>
-    <ol><li>${L('Download the demo files and open the folder.','نزّل ملفات العرض وافتح المجلد.')}</li>
-    <li>${L('Run start.sh, or double-click index.html.','شغّل start.sh، أو افتح index.html مباشرة.')}</li>
-    <li>${L('Open it in Chrome or Edge and allow the microphone.','افتحه في Chrome أو Edge واسمح باستخدام الميكروفون.')}</li></ol>
+    <div class="mic-ways">
+      ${framed?`<a class="go" href="${TALAQA_WEB}" target="_blank" rel="noopener">${L('Open Talaqa in its own tab','افتح «طلاقة» في تبويب مستقل')} ${ARW()}</a>`:''}
+      <a class="btn" href="${TALAQA_ZIP}" target="_blank" rel="noopener">${L('Download it to run on this computer','نزّلها لتعمل على هذا الحاسوب')}</a>
+    </div>
+    <ol><li>${L('Use Chrome or Edge on a laptop, or Safari on a Mac or iPad.','استخدم Chrome أو Edge على حاسوب، أو Safari على Mac أو iPad.')}</li>
+    <li>${L('Press "Read it myself" and allow the microphone.','اضغط «سأقرأ بنفسي» واسمح باستخدام الميكروفون.')}</li>
+    <li>${L('Read the story aloud. Talaqa follows along and scores it at the end.','اقرأ القصة بصوت عالٍ، وستتابعك «طلاقة» وتقيّم القراءة في النهاية.')}</li></ol>
     <p class="meta">${L('Until then, "Listen to Hala read" shows the whole experience.','حتى ذلك الحين، يعرض زر «استمع إلى هالة تقرأ» التجربة كاملة.')}</p>`;
 }
 

@@ -10,6 +10,13 @@ slip into an Arabic-specific reason (dialect, heavy/light letters, dots, long vo
 endings). It then tells the teacher exactly who needs what tomorrow, and can write a
 practice story for each group with Claude.
 
+## Open it on the web
+
+https://aomarmufti.github.io/Talaqa/ (once GitHub Pages is switched on for this repo).
+In its own tab, **Read it myself** works in Chrome or Edge, and in Safari on a Mac or iPad.
+Inside the Claude viewer, the microphone only works through Claude's dictation. Where that
+doesn't take Arabic, the page offers this link instead.
+
 ## Run it (laptop)
 
     ./start.sh          # then open http://localhost:8000 in Chrome or Edge
