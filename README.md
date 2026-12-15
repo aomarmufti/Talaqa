@@ -13,7 +13,8 @@ practice story for each group with Claude.
 ## Open it on the web
 
 https://aomarmufti.github.io/Talaqa/ (once GitHub Pages is switched on for this repo).
-In its own tab, **Read it myself** works in Chrome or Edge, and in Safari on a Mac or iPad.
+In its own tab, **Read it myself** works in Chrome, Edge, and Safari on a Mac or iPad. Talaqa listens with its own
+Arabic speech model, which runs on the device (see [Speech models](docs/speech-models.md)).
 Inside the Claude viewer, the microphone only works through Claude's dictation. Where that
 doesn't take Arabic, the page offers this link instead.
 
@@ -37,7 +38,10 @@ offered only to people in your organization. Anyone else sees the fallbacks belo
   - Mac and iPad: the built-in voice, Majed.
   - Windows: Microsoft Edge's online "natural" voices.
   - No Arabic voice: Hala reads silently and a note says so. The scores are identical.
-- **Microphone:** **Read it myself** needs Chrome or Edge, an internet connection and microphone permission.
+- **Microphone:** **Read it myself** listens with an open Arabic speech model (Moonshine tiny Arabic) that runs
+  on the device. The first read downloads it once (about 31 MB). After that, nothing leaves the device and words turn green
+  or red about a second after they are read. If the model can't load, Talaqa falls back to the browser's own
+  recogniser (Chrome or Edge).
 - **Practice stories:** need an Anthropic API key.
 
 Check the volume before the meeting.
@@ -76,8 +80,9 @@ key in the practice-story window (it is kept in the browser's localStorage). It 
 Production would call the model from a server.
 
 ## Honest limits
-- The browser speech recogniser is tuned for adults and may "auto-correct" dialect
-  pronunciations. Production needs a speech model fine-tuned on children reading Arabic.
+- The speech model was trained on adults and can "auto-correct" a misread into the real word (it heard
+  دهب and wrote ذهب). Production needs a model fine-tuned on children reading Arabic, ideally checking letters,
+  not words. See [Speech models](docs/speech-models.md) for the comparison and the next step.
 - Speech-to-text doesn't check short vowels or case endings. That needs phoneme-level scoring.
 - Benchmarks are provisional, and all class data is simulated. Stories and artwork are original.
 - Classroom noise: the pilot plan uses headsets and a quiet corner, with reading at home as a second option.

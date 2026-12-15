@@ -415,6 +415,9 @@ function lev(a,b){
     [prev,cur]=[cur,prev]; }
   return prev[n];
 }
+// Connected speech: ال after a vowel is silent (إِلَى السُّوقِ → ila-s-sūq), so a recogniser may write it either way.
+const noAl = w => w.replace(/^([وف]?)ال(?=..)/, '$1');
+function same(r,h){ return r===h || noAl(r)===noAl(h); }
 function sim(a,b){ const L=Math.max(a.length,b.length)||1; return 1-lev(a,b)/L; }
 
 function tokenizePassage(text){
@@ -439,7 +442,7 @@ function align(ref, hyp){
   for(let j=1;j<=m;j++){D[0][j]=j*0.9;B[0][j]=2}
   for(let i=1;i<=n;i++) for(let j=1;j<=m;j++){
     const r=ref[i-1].n,h=hyp[j-1];
-    const c = r===h ? 0 : 1 + (1-sim(r,h))*0.85;   // similar words prefer substitution
+    const c = same(r,h) ? 0 : 1 + (1-sim(r,h))*0.85;   // similar words prefer substitution
     let best=D[i-1][j-1]+c, b=0;
     if(D[i-1][j]+1<best){best=D[i-1][j]+1;b=1}
     if(D[i][j-1]+0.9<best){best=D[i][j-1]+0.9;b=2}
@@ -452,11 +455,16 @@ function align(ref, hyp){
   let i=end,j=m;
   while(i>0||j>0){
     const b=B[i][j];
-    if(i>0&&j>0&&b===0){ ops.push({type: ref[i-1].n===hyp[j-1]?'ok':'sub', ref:ref[i-1], hyp:hyp[j-1], hi:j-1}); i--;j--; }
+    if(i>0&&j>0&&b===0){ ops.push({type: same(ref[i-1].n,hyp[j-1])?'ok':'sub', ref:ref[i-1], hyp:hyp[j-1], hi:j-1}); i--;j--; }
     else if(i>0&&(j===0||b===1)){ ops.push({type:'omit', ref:ref[i-1]}); i--; }
     else { ops.push({type:'ins', hyp:hyp[j-1], hi:j-1}); j--; }
   }
   ops.reverse();
+  // A word boundary heard in the wrong place (مَعًا فِي → "مع انف"): two misreads in a row whose letters,
+  // long vowels and the tanween n aside, match as a pair were read right.
+  const skel = s => s.replace(/[اويىهن]/g,'');
+  for(let k=0;k+1<ops.length;k++){ const a=ops[k], b=ops[k+1];
+    if(a.type==='sub' && b.type==='sub' && skel(a.ref.n+b.ref.n)===skel(a.hyp+b.hyp) && skel(a.ref.n+b.ref.n).length>=3){ a.type='ok'; b.type='ok'; a.heardAs=a.hyp; b.heardAs=b.hyp; } }
   // Words after the last word actually reached are "not reached", not omissions
   let lastReached=-1;
   ops.forEach((o,k)=>{ if(o.ref && o.type!=='omit') lastReached=k; });
@@ -727,8 +735,8 @@ const TALAQA_WEB = 'https://aomarmufti.github.io/Talaqa/';
 const TALAQA_ZIP = 'https://github.com/aomarmufti/Talaqa/archive/refs/heads/main.zip';
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 function micBlock(){
-  if(!SR) return 'browser';
   try{ if(document.featurePolicy && !document.featurePolicy.allowsFeature('microphone')) return 'frame'; }catch(e){}
+  if(!SR) return 'browser';
   return null;
 }
 
@@ -882,17 +890,22 @@ function afterScreen(){
 function setScreen(s){ S.screen=s; const scr=$('scr'); if(!scr) return renderStudent(); scr.innerHTML=screenHtml(); scr.scrollTop=0; afterScreen(); }
 
 /* ----- reading states ----- */
-function liveStates(ops, tentHi){
+function liveStates(ops, tentHi, memo){
   // Live view only (scoring is untouched): a repeated word can briefly align to a later copy of that word.
   // Stop at any match that follows four or more skipped words, so the page never jumps ahead mid-read.
-  // tentHi: index of the recogniser's last, still-changing word. A match there turns green at once,
-  // but a mismatch waits (honey) until the recogniser settles, since it is often a half-heard word.
-  const st=tokens.map(()=>({cls:''})); let lastRef=-1, gap=0;
-  for(const o of ops){ if(!o.ref) continue; if(o.type==='ok'||o.type==='sub'){ if(gap>=4) break; gap=0; lastRef=tokens.indexOf(o.ref); } else gap++; }
+  // tentHi: the first heard word that is still changing (the phrase being spoken). There a match turns
+  // green at once, but a misread turns red only once two reads in a row agree on it, and a skipped word
+  // waits for the phrase to end: a half-heard phrase is often guessed wrong for a moment.
+  const st=tokens.map(()=>({cls:''})); let lastRef=-1, gap=0, lastFinal=-1;
+  for(const o of ops){ if(!o.ref) continue; if(o.type==='ok'||o.type==='sub'){ if(gap>=4) break; gap=0; lastRef=tokens.indexOf(o.ref); if(o.hi<tentHi) lastFinal=lastRef; } else gap++; }
+  const seen = new Set();
   ops.forEach(o=>{ if(!o.ref) return; const k=tokens.indexOf(o.ref); if(k>lastRef) return;
-    st[k] = o.type==='ok' ? {cls:'done ok'}
-          : o.type==='sub' ? (o.hi>=tentHi ? {cls:''} : {cls:'done bad', tip:L(`Heard: ${o.hyp}`, `سُمعت: ${o.hyp}`)})
-          : {cls:'done omit', tip:L('Skipped','متروكة')}; });
+    const open = o.hi!=null ? o.hi>=tentHi : k>lastFinal;
+    if(o.type==='ok') st[k]={cls:'done ok'};
+    else if(o.type==='sub'){ const key=k+':'+o.hyp; if(open) seen.add(key);
+      st[k] = !open || (memo && memo.has(key)) ? {cls:'done bad', tip:L(`Heard: ${o.hyp}`, `سُمعت: ${o.hyp}`)} : {cls:''}; }
+    else st[k] = open ? {cls:''} : {cls:'done omit', tip:L('Skipped','متروكة')}; });
+  if(memo){ memo.clear(); seen.forEach(x=>memo.add(x)); }
   if(lastRef>=0) st[lastRef].cls += ' cur';
   return st;
 }
@@ -962,15 +975,17 @@ function onTranscript(){
   const text = (session.finalText+' '+session.interim).trim();
   const h=$('heardTxt'); if(h) h.textContent = text;
   const hyp = tokenizeTranscript(text);
-  // Only the microphone's trailing word is still changing; the demo reader's words are already whole.
-  const tent = session.mode==='live' && session.interim ? hyp.length-1 : Infinity;
-  if(hyp.length) renderWords(liveStates(align(tokens, hyp), tent));
+  // The microphone's unsettled words are still changing; the demo reader's words are already whole.
+  const tent = session.mode==='live' && session.interim ? tokenizeTranscript(session.finalText).length : Infinity;
+  if(!session.memo) session.memo = new Set();
+  if(hyp.length) renderWords(liveStates(align(tokens, hyp), tent, session.memo));
 }
 function stopSession(silent){
   if(!session) return;
   session.active=false;
   clearInterval(session.timerId); session.timeouts.forEach(clearTimeout);
   if(session.rec){ try{ session.rec.onend=null; session.rec.stop(); }catch(e){} }
+  if(session.ears && session.mic && !session.closing) session.mic.stop();
   if('speechSynthesis' in window) speechSynthesis.cancel();
   if(CAP.tts && session.mode==='sim') try{ CAP.tts.stop(); }catch(e){}
   if(session.dict && CAP.dict && CAP.dict.active()) CAP.dict.stop().catch(()=>{});
@@ -1050,8 +1065,217 @@ function silentRun(my, evts, end, from, show){
   });
 }
 
+
+/* ----- on-device recogniser: Moonshine Arabic, run in the browser ----- */
+// A 27M-parameter open model (moonshine-ai/moonshine-tiny-ar), quantised to about 28 MB and cached after the
+// first visit. The microphone is cut into phrases at the reader's pauses; the phrase being read is
+// re-read every few hundred ms, so words light up while the child is still speaking, and each phrase
+// is locked in when the child pauses. Nothing leaves the device.
+const EARS = {
+  lib: 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2',
+  model: 'onnx-community/moonshine-tiny-ar-ONNX',
+  worker:null, ready:false, loading:null, failed:false, pct:0, busy:false, queue:[], onText:null,
+};
+const EARS_WORKER = `
+let asr;
+self.onmessage = async ({data:m}) => {
+  if (m.type === 'load') {
+    try {
+      const T = await import(m.lib);
+      T.env.allowLocalModels = false;
+      T.env.backends.onnx.wasm.numThreads = 1;
+      const got = {};
+      // 4-bit encoder: the 8-bit one uses ConvInteger, which the browser runtime lacks
+      asr = await T.pipeline('automatic-speech-recognition', m.model, { dtype:{encoder_model:'q4', decoder_model_merged:'q8'}, device:'wasm',
+        progress_callback: p => { if (p.status === 'progress' && p.total) { got[p.file] = [p.loaded, p.total];
+          let a = 0, b = 0; for (const k in got) { a += got[k][0]; b += got[k][1]; } self.postMessage({type:'progress', pct: a / b}); } } });
+      await asr(new Float32Array(8000));
+      self.postMessage({type:'ready'});
+    } catch (e) { self.postMessage({type:'error', message: String(e && e.message || e)}); }
+  } else if (m.type === 'run') {
+    const t0 = performance.now();
+    try { const out = await asr(m.audio, { max_new_tokens: m.maxTokens });
+      // a small model can loop on a half-heard phrase ("سعيد سعيد سعيد سعيد"); a child repeats a word once or twice
+      const w = (out.text || '').split(/\s+/).filter(Boolean), keep = [];
+      for (const x of w) { const n = keep.length; if (n >= 2 && keep[n-1] === x && keep[n-2] === x) continue; keep.push(x); }
+      self.postMessage({type:'text', job: m.job, text: keep.join(' '), ms: performance.now() - t0}); }
+    catch (e) { self.postMessage({type:'fail', job: m.job, message: String(e && e.message || e)}); }
+  }
+};`;
+// Fetch the model while the child looks at the page, so the first read starts at once.
+function preloadEars(){ if(!CAP.dict && earsSupported() && micBlock()!=='frame' && !EARS.loading) setTimeout(()=>{ if(!EARS.loading) loadEars(); }, 600); }
+// One audio context for every read, created and resumed inside the tap: Safari only starts audio from a gesture.
+function earsCtx(){ if(!EARS.ctx) EARS.ctx = new (window.AudioContext||window.webkitAudioContext)(); return EARS.ctx; }
+function earsSupported(){ return !!(window.Worker && window.WebAssembly && navigator.mediaDevices && navigator.mediaDevices.getUserMedia && (window.AudioContext||window.webkitAudioContext)); }
+function loadEars(){
+  if(EARS.loading) return EARS.loading;
+  EARS.loading = new Promise((res, rej)=>{
+    let w; try{ w = new Worker(URL.createObjectURL(new Blob([EARS_WORKER], {type:'text/javascript'})), {type:'module'}); }catch(e){ EARS.failed=true; return rej(e); }
+    EARS.worker = w;
+    w.onmessage = ({data:m})=>{
+      if(m.type==='progress'){ EARS.pct=m.pct; earsNotice(); }
+      else if(m.type==='ready'){ EARS.ready=true; EARS.pct=1; res(); }
+      else if(m.type==='error'){ EARS.failed=true; rej(new Error(m.message)); }
+      else if(m.type==='text'){ EARS.busy=false; EARS.fails=0; if(EARS.onText) EARS.onText(m.job, m.text, m.ms); earsPump(); }
+      else if(m.type==='fail'){
+        // one bad clip is skipped; three in a row means the model can't run here
+        EARS.busy=false; EARS.fails=(EARS.fails||0)+1;
+        if(EARS.fails>=3){ EARS.failed=true; EARS.queue=[]; if(EARS.onFail) EARS.onFail(m.message); }
+        else { if(EARS.onText) EARS.onText(m.job, '', 0); earsPump(); } }
+    };
+    w.onerror = e=>{ EARS.failed=true; rej(e); };
+    w.postMessage({type:'load', lib:EARS.lib, model:EARS.model});
+  });
+  EARS.loading.catch(()=>{});
+  return EARS.loading;
+}
+// One job at a time. A phrase's final read always runs; of the in-progress reads only the newest is kept.
+function earsRun(job){
+  if(job.final) EARS.queue = EARS.queue.filter(j=>j.final || j.seg!==job.seg);
+  else EARS.queue = EARS.queue.filter(j=>j.final);
+  EARS.queue.push(job); earsPump();
+}
+function earsPump(){
+  if(EARS.busy || !EARS.queue.length) return;
+  const i = EARS.queue.findIndex(j=>j.final); const job = EARS.queue.splice(i>=0?i:0, 1)[0];
+  EARS.busy = true;
+  let audio = job.audio; delete job.audio;
+  // the model's first layer needs at least a few hundred ms: pad short clips with silence
+  if(audio.length < 8000){ const p = new Float32Array(8000); p.set(audio, 4000 - (audio.length>>1)); audio = p; }
+  EARS.worker.postMessage({type:'run', job, audio, maxTokens: Math.min(190, Math.ceil(audio.length/16000*13)+10)}, [audio.buffer]);
+}
+function earsNotice(){
+  if(EARS.ready || !S.earsWaiting) return;
+  S.notice = L(`Getting Talaqa's ears ready… ${Math.round(EARS.pct*100)}%`, `نجهّز آذان «طلاقة»… ${Math.round(EARS.pct*100)}٪`);
+  const n = document.querySelector('#v-student .notice'); if(n) n.textContent = S.notice;
+}
+
+// Microphone → 16 kHz mono → phrases, split at pauses.
+// A phrase with no pause is cut at its quietest moment after 7 s (shorter cuts land inside words).
+const VAD = { frame:320, startFrames:2, endMs:450, preMs:250, maxSec:7, tickMs:250, minSec:0.35 };
+async function openEars(my){
+  const stream = await navigator.mediaDevices.getUserMedia({audio:{channelCount:1, echoCancellation:true, noiseSuppression:true, autoGainControl:true}});
+  const ctx = earsCtx();
+  if(ctx.state!=='running') try{ await ctx.resume(); }catch(e){}
+  const src = ctx.createMediaStreamSource(stream);
+  const ratio = ctx.sampleRate/16000;
+  // the whole read at 16 kHz (a 3-minute read is about 11 MB)
+  let pcm = new Float32Array(16000*60), n = 0, carry = new Float32Array(0), pos = 0;
+  const pushRaw = x=>{
+    const raw = new Float32Array(carry.length + x.length); raw.set(carry); raw.set(x, carry.length);
+    while(pos + ratio <= raw.length){
+      const a = Math.floor(pos), b = Math.max(a+1, Math.floor(pos+ratio)); let sum = 0; for(let i=a;i<b;i++) sum += raw[i];
+      if(n === pcm.length){ const g = new Float32Array(pcm.length*2); g.set(pcm); pcm = g; }
+      pcm[n++] = sum/(b-a); pos += ratio;
+    }
+    const keep = Math.floor(pos); carry = raw.slice(keep); pos -= keep;
+    vadStep();
+  };
+  // voice activity: energy against a running noise floor
+  let f = 0, floor = 0.004, loud = 0, quiet = 0, seg = null, segId = 0, lastTick = 0;
+  const endFrames = Math.round(VAD.endMs/20), pre = Math.round(VAD.preMs/1000*16000);
+  const cut = (from, to, final)=>{ const a = pcm.slice(from, to); earsRun({sess:my.earsId, seg:seg.id, final, audio:a}); };
+  function vadStep(){
+    while((f+1)*VAD.frame <= n){
+      let e = 0; const o = f*VAD.frame; for(let i=o;i<o+VAD.frame;i++) e += pcm[i]*pcm[i];
+      const rms = Math.sqrt(e/VAD.frame); f++;
+      if(!seg) floor = rms < floor ? floor*0.9 + rms*0.1 : floor*0.998 + rms*0.002;
+      const isLoud = rms > Math.max(0.006, floor*3.2);
+      my.level = Math.min(1, rms*14);
+      if(!seg){
+        loud = isLoud ? loud+1 : 0;
+        if(loud >= VAD.startFrames){ seg = {id:++segId, from:Math.max(0, (f-loud)*VAD.frame - pre)}; quiet = 0; lastTick = performance.now(); my.segs.push({id:seg.id, text:'', final:false}); }
+      } else {
+        quiet = isLoud ? 0 : quiet+1;
+        const end = f*VAD.frame, len = (end-seg.from)/16000;
+        if(quiet >= endFrames){ cut(seg.from, end - (quiet-6)*VAD.frame, true); seg = null; loud = 0; }
+        else if(len >= VAD.maxSec){
+          // no pause for a while: cut at the quietest moment of the last 1.5 s
+          let best = f-1, bestE = Infinity;
+          for(let k=f-75;k<f;k++){ let s2=0; const o2=k*VAD.frame; for(let i=o2;i<o2+VAD.frame;i++) s2+=pcm[i]*pcm[i]; if(s2<bestE){ bestE=s2; best=k; } }
+          cut(seg.from, best*VAD.frame, true);
+          seg = {id:++segId, from:best*VAD.frame}; lastTick = performance.now(); my.segs.push({id:seg.id, text:'', final:false});
+        }
+        else if(performance.now()-lastTick >= VAD.tickMs && len >= VAD.minSec && !EARS.busy){ lastTick = performance.now(); cut(seg.from, end, false); }
+      }
+    }
+  }
+  // capture: an AudioWorklet where there is one, else the older ScriptProcessor
+  let node, sink = ctx.createGain(); sink.gain.value = 0; sink.connect(ctx.destination);
+  try{
+    const code = `class Tap extends AudioWorkletProcessor{ constructor(){ super(); this.b=new Float32Array(2048); this.n=0; }
+      process(i){ const c=i[0]&&i[0][0]; if(c){ for(let k=0;k<c.length;k++){ this.b[this.n++]=c[k]; if(this.n===this.b.length){ this.port.postMessage(this.b.slice()); this.n=0; } } } return true; } }
+      registerProcessor('talaqa-tap', Tap);`;
+    await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([code], {type:'text/javascript'})));
+    node = new AudioWorkletNode(ctx, 'talaqa-tap'); node.port.onmessage = e=>pushRaw(e.data);
+  }catch(e){
+    node = ctx.createScriptProcessor(2048, 1, 1); node.onaudioprocess = e=>pushRaw(e.inputBuffer.getChannelData(0).slice());
+  }
+  src.connect(node); node.connect(sink);
+  return {
+    // stop listening; the phrase in progress is sent for its final read
+    stop(){ try{ src.disconnect(); node.disconnect(); sink.disconnect(); }catch(e){} stream.getTracks().forEach(t=>t.stop()); ctx.suspend().catch(()=>{});
+      if(seg){ cut(seg.from, n, true); seg = null; } },
+  };
+}
+let earsIds = 0;
+async function runEars(){
+  if(S.earsWaiting) return true;
+  if(!EARS.ready){
+    S.earsWaiting = true; earsNotice(); setScreen('read');
+    try{ await loadEars(); }catch(e){ S.earsWaiting = false; S.notice = null; setScreen('read'); return false; }
+    S.earsWaiting = false;
+    if(S.screen!=='read' || session) return true;
+  }
+  S.notice = null;
+  startSession('live');
+  const my = session; my.ears = true; my.earsId = ++earsIds; my.segs = [];
+  EARS.queue = []; EARS.onText = (job, text)=>{
+    if(session!==my || job.sess!==my.earsId) return;
+    const sg = my.segs.find(x=>x.id===job.seg); if(!sg || sg.final) return;
+    sg.text = text.trim(); if(job.final) sg.final = true;
+    earsEmit(my);
+    if(my.closing && my.segs.every(x=>x.final)) stopSession(false);
+  };
+  EARS.onFail = ()=>{
+    // the model can't run on this device: carry on with the browser's recogniser
+    if(session!==my) return; stopSession(true); setScreen('read');
+    toast(L("Talaqa's own listener can't run on this device, so the browser's is used instead.",'لا يعمل مستمع «طلاقة» على هذا الجهاز، لذلك يُستخدم مستمع المتصفح بدلًا منه.'));
+    runLive();
+  };
+  try{ my.mic = await openEars(my); }
+  catch(e){ if(session===my){ stopSession(true); setScreen('read'); openModal(micSheet, e && e.name==='NotAllowedError' ? 'denied' : 'frame'); } return true; }
+  if(session!==my){ my.mic.stop(); return true; }
+  my.t0 = performance.now();
+  return true;
+}
+function earsEmit(my){
+  // phrases locked in so far are final; everything after the first unsettled phrase is still changing
+  let fin = [], rest = [], settled = true;
+  for(const x of my.segs){ if(settled && x.final) fin.push(x.text); else { settled = false; if(x.text) rest.push(x.text); } }
+  my.finalText = fin.join(' ').trim(); my.interim = rest.join(' ').trim();
+  onTranscript();
+  liveEnd(my);
+}
+// Stop pressed: stop the microphone, let the last phrase finish, then score.
+function finishEars(){
+  const my = session; if(!my || !my.ears || my.closing) return;
+  my.closing = true; my.tEnd = performance.now();
+  if(my.mic) my.mic.stop();
+  if(my.segs.every(x=>x.final)) return stopSession(false);
+  setTimeout(()=>{ if(session===my) stopSession(false); }, 2500);
+}
+
 /* ----- live microphone ----- */
-function runLive(){
+// Last word reached and read right: finish now rather than wait for the recogniser to settle.
+function liveEnd(my){
+  const ops=align(tokens, tokenizeTranscript(my.finalText+' '+my.interim));
+  const last=ops.filter(o=>o.ref && (o.type==='ok'||o.type==='sub')).pop();
+  if(!my.ending && last && last.ref===tokens[tokens.length-1] && (last.type==='ok' || !my.interim)){
+    my.ending=true; setTimeout(()=>{ if(session!==my) return; if(my.ears) finishEars(); else stopSession(false); }, 350);
+  }
+}
+async function runLive(){
   if(CAP.dict && !CAP.dictNoAr){
     const p = CAP.dict.start({language:'ar'});
     S.notice = L('Allow the microphone if Claude asks, then start reading.','اسمح بالميكروفون إن طلب Claude ذلك، ثم ابدأ القراءة.');
@@ -1060,6 +1284,13 @@ function runLive(){
     p.catch(e=>{ if(e && e.code==='unavailable') CAP.dictNoAr=true; if(session!==my || my.stopping) return; stopSession(true); setScreen('read'); openModal(micSheet, 'd_'+((e&&e.code)||'upstream_error')); });
     return;
   }
+  const framedMic = micBlock()==='frame';
+  if(!framedMic && earsSupported() && !EARS.failed){
+    try{ earsCtx().resume().catch(()=>{}); }catch(e){}
+    if(await runEars()) return;
+    toast(L("Talaqa's own listener couldn't load, so the browser's is used instead.",'تعذّر تحميل مستمع «طلاقة»، لذلك يُستخدم مستمع المتصفح بدلًا منه.'));
+  }
+  if(!SR){ openModal(micSheet, framedMic ? 'frame' : 'browser'); return; }
   const why = CAP.dictNoAr ? 'd_unavailable' : micBlock();
   if(why){ openModal(micSheet, why); return; }
   S.notice = null;
@@ -1073,12 +1304,7 @@ function runLive(){
     let fin='', interim='';
     for(let i=0;i<ev.results.length;i++){ const res=ev.results[i]; if(res.isFinal) fin+=res[0].transcript+' '; else interim+=res[0].transcript+' '; }
     my.finalText=(committed+' '+fin).trim(); my.interim=interim.trim(); onTranscript();
-    // Last word reached and read right: finish now rather than wait for the recogniser to settle.
-    const ops=align(tokens, tokenizeTranscript(my.finalText+' '+my.interim));
-    const last=ops.filter(o=>o.ref && (o.type==='ok'||o.type==='sub')).pop();
-    if(!my.ending && last && last.ref===tokens[tokens.length-1] && (last.type==='ok' || !my.interim)){
-      my.ending=true; setTimeout(()=>{ if(session===my) stopSession(false); }, 350);
-    }
+    liveEnd(my);
   };
   rec.onerror = e=>{ if(e.error==='not-allowed'||e.error==='service-not-allowed'){ stopSession(true); setScreen('read'); openModal(micSheet,'denied'); } };
   rec.onend = ()=>{
@@ -1087,13 +1313,7 @@ function runLive(){
     committed=(my.finalText+' '+my.interim).trim(); my.finalText=committed; my.interim='';
     try{ rec.start(); }catch(e){}
   };
-  // Chrome's on-device Arabic model, where installed, answers faster than the server. Never wait long to find out.
-  const local = SR.available ? Promise.race([SR.available({langs:['ar-SA'], processLocally:true}).catch(()=>''), wait(250).then(()=>'')]) : Promise.resolve('');
-  local.then(st=>{
-    if(session!==my) return;
-    if(st==='available') try{ rec.processLocally = true; }catch(e){}
-    try{ rec.start(); }catch(e){ stopSession(true); openModal(micSheet,'frame'); }
-  });
+  try{ rec.start(); }catch(e){ stopSession(true); openModal(micSheet,'frame'); }
 }
 function micSheet(why){
   const msg = {
@@ -1482,11 +1702,11 @@ const ACT = {
   demo:()=>{ loadBook(PASSAGES[1]); S.screen='read'; showView('student'); setTimeout(runSim, 500); },
   toTeacher:()=>{ if(session) stopSession(true); showView('teacher'); if(students[HALA].read){ S.drawer=HALA; renderDrawer(); } },
   pick:a=>{ loadBook(PASSAGES[+a.dataset.i]); setScreen('home'); },
-  open:()=>{ S.notice=null; setScreen('read'); },
+  open:()=>{ S.notice=null; setScreen('read'); preloadEars(); },
   home:()=>{ if(session) stopSession(true); setScreen('home'); },
   sim:()=>runSim(),
   listen:()=>listenFirst(),
-  stop:()=>{ if(session && session.dict) finishDictation(); else stopSession(false); },
+  stop:()=>{ if(session && session.dict) finishDictation(); else if(session && session.ears) finishEars(); else stopSession(false); },
   mic:()=>runLive(),
   harakat:a=>{ S.harakat=!S.harakat; a.setAttribute('aria-pressed',S.harakat); const p=$('passage'); if(!p) return; p.classList.add('fade'); setTimeout(()=>{ renderWords(S.lastStates); p.classList.remove('fade'); },180); },
   sound:a=>{ S.sound=!S.sound; a.setAttribute('aria-pressed',S.sound); if(!S.sound){ if('speechSynthesis' in window) speechSynthesis.cancel(); if(CAP.tts) try{ CAP.tts.stop(); }catch(e){} } },
