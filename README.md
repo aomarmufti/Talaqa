@@ -1,84 +1,148 @@
-# Talaqa طَلاقة: AI Arabic read-aloud coach (concept prototype)
+# Talaqa طَلاقة: an Arabic read-aloud coach
 
-A single-file demo in three parts:
-- **Story**: a seven-slide pitch.
-- **Student**: an iPad reading experience.
-- **Teacher**: tomorrow's plan, the class, and an evidence pack.
+A child reads a vowelled Arabic story aloud. Talaqa checks every word, sorts each slip into an
+Arabic-specific reason (dialect, heavy/light letters, dots, long vowels, endings), and tells the
+teacher who needs what tomorrow. Teachers can write practice stories with Claude, and every
+story is checked by a person before a child sees it.
 
-A child reads a vowelled Arabic story aloud. Talaqa checks every word and sorts each
-slip into an Arabic-specific reason (dialect, heavy/light letters, dots, long vowels,
-endings). It then tells the teacher exactly who needs what tomorrow, and can write a
-practice story for each group with Claude.
+- **`/`**: the landing page (the original pitch, now public).
+- **`/app/#/demo`**: Hala's scripted read. It works without an account and saves nothing.
+- **`/app/#/join`**: children sign in with a class code, then tap their name and type a 4-digit PIN.
+- **`/app/#/signin`**: teachers sign in to their classes, students, library and settings.
 
-## Open it on the web
+## Architecture
 
-https://aomarmufti.github.io/Talaqa/ (once GitHub Pages is switched on for this repo).
-In its own tab, **Read it myself** works in Chrome or Edge, and in Safari on a Mac or iPad.
-Inside the Claude viewer, the microphone only works through Claude's dictation. Where that
-doesn't take Arabic, the page offers this link instead.
+| Part | What it is |
+|---|---|
+| Frontend | Vite + TypeScript, no framework. Two pages: `index.html` (landing) and `app/index.html` (app, hash router). Static files only. |
+| Hosting | GitHub Pages, deployed by `.github/workflows/pages.yml` on every push to `main`. |
+| Database and auth | Supabase Postgres with row level security. Teachers use Supabase Auth (email and password). Children have no accounts and no email. |
+| Server code | Two Supabase Edge Functions (Deno): `student` (class code, PIN sign-in, the child's shelf, scoring and saving reads) and `write-story` (Claude). |
+| Claude | `write-story` calls the Anthropic API from the server with structured JSON output. The API key never reaches the browser. |
 
-## Run it (laptop)
+```
+src/
+  landing/        landing page
+  app/            router (main.ts), reader, teacher views, join, auth, privacy
+  lib/            api client, i18n, speech, shared content and icons
+  styles/
+supabase/
+  migrations/     schema, RLS policies, triggers, library stories
+  functions/      student, write-story, _shared (scoring.ts is shared with the browser)
+tests/            scoring unit tests, database and RLS tests
+legacy/           the original single-file prototype, kept for reference
+```
 
-    ./start.sh          # then open http://localhost:8000 in Chrome or Edge
+### How a read is scored and stored
+1. The browser's speech recogniser turns the child's voice into text. **No audio is stored.**
+2. The browser scores the transcript live, so the words light up as the child reads.
+3. When the child finishes, the transcript goes to the `student` function. That function scores it
+   again with the same module (`supabase/functions/_shared/scoring.ts`), and the server's result
+   is what gets saved. Children can't write to the database directly.
+4. Teachers can mark any slip as "Not a mistake". A database trigger recomputes accuracy and words
+   a minute. Teachers can change only those marks, never the transcript or the timing.
 
-No Python? Double-click `index.html`, which opens it in Chrome or Edge.
+### Children's sign-in
+- Each class has an 8-character code.
+- Each child has a 4-digit PIN chosen at random, which the teacher can change.
+- After 5 wrong PINs in 15 minutes, sign-in for that child pauses.
+- A successful sign-in gives the device a random session token. Only its SHA-256 hash is stored.
+- **Student mode** on the teacher's own device gives a 12-hour session for one child, with no PIN.
 
-**Inside Claude (the shared link).** The page uses Claude's own features, so there's
-nothing to install and no API key to add:
-- **Voice:** Hala and **Listen first** speak in a Claude voice.
-- **Microphone:** **Read it myself** uses Claude's dictation. Claude asks once for permission.
-- **Practice stories:** **Write with Claude** writes them using your Claude account. Claude asks once for permission.
+## Set it up
 
-Voice and dictation need Chrome or Edge, or the Claude desktop app's main window, and are
-offered only to people in your organization. Anyone else sees the fallbacks below.
+You need a Supabase project, an Anthropic API key and this GitHub repository.
 
-**Opened on its own (downloaded file).**
-- **Voice:** Hala uses the device's Arabic voice:
-  - Mac and iPad: the built-in voice, Majed.
-  - Windows: Microsoft Edge's online "natural" voices.
-  - No Arabic voice: Hala reads silently and a note says so. The scores are identical.
-- **Microphone:** **Read it myself** needs Chrome or Edge, an internet connection and microphone permission.
-- **Practice stories:** need an Anthropic API key.
+### 1. Supabase
+1. Create a project, preferably in an EU region.
+2. Apply the migrations, in either of these ways:
+   - paste each file from `supabase/migrations/` into the SQL editor, in name order; or
+   - use the CLI:
+     ```bash
+     supabase link --project-ref <your-project-ref>
+     ```
+     ```bash
+     supabase db push
+     ```
+3. Deploy the functions. `supabase/config.toml` turns off the gateway's JWT check, because each
+   function checks the caller itself.
+   ```bash
+   supabase functions deploy student
+   ```
+   ```bash
+   supabase functions deploy write-story
+   ```
+4. Add the Anthropic API key as a function secret:
+   ```bash
+   supabase secrets set ANTHROPIC_API_KEY=<your key>
+   ```
+   Optionally, limit which sites may call the functions:
+   ```bash
+   supabase secrets set ALLOWED_ORIGINS=https://<you>.github.io
+   ```
+5. Under **Authentication → URL configuration**:
+   - set **Site URL** to `https://<you>.github.io/Talaqa/app/`;
+   - add the same URL to **Redirect URLs**, plus `http://localhost:5173/app/` for local work.
 
-Check the volume before the meeting.
+   Sign-up confirmation and password reset emails link back there.
 
-## Demo script (about 5 minutes)
-1. **Story** (2 min). Arrow keys or the arrows move between slides:
-   - the promise: every child deserves someone who listens;
-   - the problem: 7 in 10 ten-year-olds in the region can't read a simple text;
-   - the arithmetic: 25 children × 4 minutes = 100 minutes of listening;
-   - why Arabic is harder: harakat, dialect, heavy letters.
+### 2. GitHub Pages
+1. **Settings → Pages → Source**: choose **GitHub Actions**.
+2. **Settings → Secrets and variables → Actions → Variables**: add two variables. Both values are
+   safe to publish.
+   - `VITE_SUPABASE_URL`: `https://<project-ref>.supabase.co`
+   - `VITE_SUPABASE_PUBLISHABLE_KEY`: the project's publishable key (`sb_publishable_…`)
+3. Push to `main`. The site appears at `https://<you>.github.io/Talaqa/`.
 
-   On *Meet Talaqa*, press **Watch Hala read**. The small print under it says Hala's read
-   is scripted. Say it out loud: it builds trust.
-2. **Student** (1.5 min). Hala reads *في السوق* aloud while the words light up.
-   - Flip **Harakat** off and on mid-read: the vowel marks fade away and come back.
-   - Afterwards, **Listen first** plays a model reading, phrase by phrase.
-   - The result is 48 words a minute, 90% accuracy, +6 on last week, with stars and confetti.
-   - *Sounds to polish* lets her tap ذَهَب and دَهَب to hear the difference.
-   - Her self-correction and repetition aren't counted as errors.
-3. **Teacher** (1.5 min). Press **Teacher's view**: Hala's drawer opens on her latest read.
-   - Each slip comes with its reason, followed by the next step (**Approve**) and the message home.
-   - Press **Not a mistake** on a slip. Her accuracy goes up, and the teacher stays in charge.
-     That's the answer to "what if the AI is wrong?".
-   - Close the drawer to show **Tomorrow's plan**: readers grouped by the sound they're missing.
-   - Then the class table and the error mix.
-4. **One more thing**. In a group, press **Write a practice story**: a vowelled story aimed at
-   that sound, with a bridge from home dialect to Fusha. **Check, then assign** sends it to an
-   Arabic editor first, because AI still makes harakat mistakes. Then **Inspection evidence pack**.
-5. Press **العربية** at any point. The whole product switches to Arabic and right to left,
-   including results already on screen. The choice is remembered.
+Without the two variables, the site still builds: the landing page and the demo work, and the
+app shows an "Almost ready" note in place of sign-in.
 
-## Live AI generation
-Inside Claude, **Write with Claude** needs no key. Opened on its own, paste an Anthropic API
-key in the practice-story window (it is kept in the browser's localStorage). It then calls
-`claude-opus-5-5` with structured JSON output. Without either, a ready-made sample is shown.
-Production would call the model from a server.
+## Local development
+```bash
+npm install
+```
+```bash
+cp .env.example .env.local
+```
+Fill in `.env.local`, then:
+```bash
+npm run dev
+```
+Open http://localhost:5173/. The microphone works on `localhost` and over HTTPS. **Read it myself**
+needs Chrome or Edge, or Safari on a Mac or iPad.
+
+## Tests
+```bash
+npm test
+```
+```bash
+npm run test:db
+```
+```bash
+npm run typecheck
+```
+- `npm test` runs the scoring unit tests (Vitest).
+- `npm run test:db` applies every migration to a throwaway local Postgres 16, then checks the RLS
+  policies, grants and triggers. It needs the Postgres server binaries (`initdb`, `pg_ctl`).
+- `npm run typecheck` type-checks the frontend.
+
+CI (`.github/workflows/ci.yml`) runs all three, type-checks the Edge Functions with Deno, and
+builds the site on every pull request.
+
+## Privacy
+The in-app page `/app/#/privacy` explains to schools what is stored and where. In short:
+- **Teachers:** name and email.
+- **Children:** first names, a PIN, a level and a home dialect.
+- **Reads:** the recogniser's text and the scores.
+- **Never stored:** audio.
+- **Claude** receives only the level, topic, focus sound and dialect, never children's names or reads.
+- **Deletion:** deleting a child deletes all of that child's reads, and deleting a class deletes everything in it.
 
 ## Honest limits
-- The browser speech recogniser is tuned for adults and may "auto-correct" dialect
-  pronunciations. Production needs a speech model fine-tuned on children reading Arabic.
-- Speech-to-text doesn't check short vowels or case endings. That needs phoneme-level scoring.
-- Benchmarks are provisional, and all class data is simulated. Stories and artwork are original.
-- Classroom noise: the pilot plan uses headsets and a quiet corner, with reading at home as a second option.
-- Children's voices are sensitive: record only with parents' consent, store in the region, and allow deletion at any time.
+- The browser's speech recogniser is tuned for adults and may quietly "correct" dialect sounds, so
+  some slips go unheard. A speech model trained on children reading Arabic is the next step.
+- In Chrome and Edge, the browser sends audio to Google's or Microsoft's speech service; in Safari, to
+  Apple's. Schools should check that this fits their policy.
+- Speech-to-text can't check short vowels or case endings yet. That needs phoneme-level scoring.
+- Benchmarks are provisional until Arabic reading norms by grade exist.
+- Classroom noise: headsets and a quiet corner work best.
