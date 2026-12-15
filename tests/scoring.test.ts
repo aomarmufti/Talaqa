@@ -83,6 +83,26 @@ describe("align and score", () => {
     expect(r.repetitions).toBe(1);
     expect(r.selfCorrections).toBe(1);
   });
+  it("accepts a silent ال in connected speech (إِلَى السُّوقِ said ila-s-sūq)", () => {
+    const r = scoreRead("إِلَى السُّوقِ صَبَاحَ", "الى سوق صباح", 3);
+    expect(r.errors).toHaveLength(0);
+    expect(scoreRead("وَالْفَوَاكِهَ", "وفواكه", 1).errors).toHaveLength(0);
+  });
+
+  it("still flags a different word that happens to start with ال", () => {
+    const r = scoreRead("ذَهَبَ إِلَى السُّوقِ", "ذهب الى البيت", 3);
+    expect(r.errors.map((e) => e.ref)).toEqual(["السُّوقِ"]);
+  });
+
+  it("accepts a word boundary heard in the wrong place (مَعًا فِي → مع انف)", () => {
+    const r = scoreRead("سَنَعُودُ مَعًا فِي الْأُسْبُوعِ", "سنعود مع انف الاسبوع", 4);
+    expect(r.errors).toHaveLength(0);
+  });
+
+  it("keeps two real misreads in a row as errors", () => {
+    const r = scoreRead("صَبَاحَ يَوْمِ الْجُمُعَةِ", "سباح نوم الجمعه", 3);
+    expect(r.errors.map((e) => e.ref)).toEqual(["صَبَاحَ", "يَوْمِ"]);
+  });
 });
 
 describe("bands and overrules", () => {

@@ -8,7 +8,8 @@ import {
 import { ApiError, studentApi, type ShelfBook, type StudentHome } from "../lib/api.ts";
 import { cover, I, PAIRS, SYM } from "../lib/content.ts";
 import { ARW, getLang, L } from "../lib/i18n.ts";
-import { ensureVoice, listen, micMessage, micProblem, noVoiceMsg, say, speakWord, stopSpeaking, type Listener, type MicProblem } from "../lib/speech.ts";
+import { earsReady, earsSupported, listenOnDevice, loadEars, preloadEars, primeAudio, type EarsListener } from "../lib/ears.ts";
+import { ensureVoice, frameBlocksMic, listen, micMessage, micProblem, noVoiceMsg, say, speakWord, stopSpeaking, type Listener, type MicProblem } from "../lib/speech.ts";
 import { $, bidi, esc, reduced, toast, wait } from "../lib/util.ts";
 import { DEMO_BOOKS, DEMO_KID, type DemoBook } from "./demo-data.ts";
 import { fmtTime, liveStates, wordsHtml, type WordState } from "./words.ts";
@@ -31,7 +32,11 @@ interface Session {
   simTime: number;
   timerId?: ReturnType<typeof setInterval>;
   timeouts: ReturnType<typeof setTimeout>[];
-  rec: Listener | null;
+  rec: Listener | EarsListener | null;
+  /** Misreads seen in the previous read of the phrase still being spoken (see liveStates). */
+  memo: Set<string>;
+  ending?: boolean;
+  closing?: boolean;
 }
 
 interface ReaderState {
@@ -241,7 +246,7 @@ function animateBars(on: boolean): void {
 function startSession(mode: Session["mode"]): void {
   stopSession(true);
   stopListen();
-  session = { mode, finalText: "", interim: "", t0: performance.now(), simTime: 0, timeouts: [], rec: null };
+  session = { mode, finalText: "", interim: "", t0: performance.now(), simTime: 0, timeouts: [], rec: null, memo: new Set() };
   R!.result = null;
   setScreen("read");
   renderWords(R!.tokens.map(() => ({ cls: "" })));
@@ -260,9 +265,9 @@ function onTranscript(): void {
   const h = $("heardTxt");
   if (h) h.textContent = text;
   const hyp = tokenizeTranscript(text);
-  // Only the microphone's trailing word is still changing; the demo reader's words are already whole.
-  const tent = session.mode === "live" && session.interim ? hyp.length - 1 : Infinity;
-  if (hyp.length) renderWords(liveStates(R.tokens, align(R.tokens, hyp), tent));
+  // The microphone's unsettled words are still changing; the demo reader's words are already whole.
+  const tent = session.mode === "live" && session.interim ? tokenizeTranscript(session.finalText).length : Infinity;
+  if (hyp.length) renderWords(liveStates(R.tokens, align(R.tokens, hyp), tent, session.memo));
 }
 
 function stopSession(silent: boolean): void {
@@ -378,28 +383,101 @@ async function runSim(): Promise<void> {
 }
 
 /* ---------------- live microphone ---------------- */
+// Talaqa listens with its own on-device model (lib/ears.ts). If that can't load or keeps failing,
+// it falls back to the browser's recogniser.
+let earsWaiting = false;
+
 function runLive(): void {
+  if (!R || earsWaiting) return;
+  if (frameBlocksMic()) return showMicProblem("frame");
+  if (earsSupported()) {
+    primeAudio(); // inside the tap, for Safari
+    void runEars();
+    return;
+  }
+  runBrowserLive();
+}
+
+function onHeard(my: Session, committed: string, interim: string): void {
+  if (session !== my || !R) return;
+  my.finalText = committed;
+  my.interim = interim;
+  onTranscript();
+  // Last word reached and read right: finish now rather than wait for the recogniser to settle.
+  const ops = align(R.tokens, tokenizeTranscript(committed + " " + interim));
+  const last = [...ops].reverse().find((o) => o.type === "ok" || o.type === "sub");
+  if (!my.ending && last && "k" in last && last.k === R.tokens.length - 1 && (last.type === "ok" || !interim)) {
+    my.ending = true;
+    setTimeout(() => { if (session === my) void finishLive(); }, 350);
+  }
+}
+
+function earsNotice(pct: number): void {
+  if (!R || !earsWaiting) return;
+  R.notice = L(`Getting Talaqa's ears ready… ${Math.round(pct * 100)}%`, `نجهّز آذان «طلاقة»… ${Math.round(pct * 100)}٪`);
+  const n = document.querySelector("#scr .notice");
+  if (n) n.textContent = R.notice;
+  else if (R.screen === "read") setScreen("read");
+}
+
+async function runEars(): Promise<void> {
+  if (!R) return;
+  if (!earsReady()) {
+    earsWaiting = true;
+    earsNotice(0);
+    try {
+      await loadEars(earsNotice);
+    } catch {
+      earsWaiting = false;
+      if (!R) return;
+      R.notice = null;
+      setScreen("read");
+      toast(L("Talaqa's own listener couldn't load, so the browser's is used instead.", "تعذّر تحميل مستمع «طلاقة»، لذلك يُستخدم مستمع المتصفح بدلًا منه."));
+      return runBrowserLive();
+    }
+    earsWaiting = false;
+    if (!R || R.screen !== "read" || session) return;
+  }
+  R.notice = null;
+  startSession("live");
+  const my = session!;
+  const rec = await listenOnDevice(
+    (committed, interim) => onHeard(my, committed, interim),
+    (p) => { if (session === my) { stopSession(true); setScreen("read"); showMicProblem(p); } },
+    () => {
+      // The model can't run on this device: carry on with the browser's recogniser.
+      if (session !== my) return;
+      stopSession(true);
+      setScreen("read");
+      toast(L("Talaqa's own listener can't run on this device, so the browser's is used instead.", "لا يعمل مستمع «طلاقة» على هذا الجهاز، لذلك يُستخدم مستمع المتصفح بدلًا منه."));
+      runBrowserLive();
+    },
+  );
+  if (session !== my) { rec.stop(); return; }
+  my.rec = rec;
+  my.t0 = performance.now(); // the clock starts once the microphone is open
+}
+
+/** Stop pressed, or the last word read: stop listening, let the last phrase finish, then score. */
+async function finishLive(): Promise<void> {
+  const my = session;
+  if (!my || my.closing) return;
+  if (my.mode !== "live" || !my.rec || !("finish" in my.rec)) return stopSession(false);
+  my.closing = true;
+  my.tEnd = performance.now();
+  await my.rec.finish();
+  if (session === my) stopSession(false);
+}
+
+function runBrowserLive(): void {
   if (!R) return;
   const problem = micProblem();
   if (problem) return showMicProblem(problem);
   R.notice = null;
   startSession("live");
   const my = session!;
-  let ending = false;
   my.rec = listen(
-    (committed, interim) => {
-      if (session !== my || !R) return;
-      my.finalText = committed;
-      my.interim = interim;
-      onTranscript();
-      // Last word reached and read right: finish now rather than wait for the recogniser to settle.
-      const ops = align(R.tokens, tokenizeTranscript(committed + " " + interim));
-      const last = [...ops].reverse().find((o) => o.type === "ok" || o.type === "sub");
-      if (!ending && last && "k" in last && last.k === R.tokens.length - 1 && (last.type === "ok" || !interim)) {
-        ending = true;
-        setTimeout(() => { if (session === my) stopSession(false); }, 350);
-      }
-    },
+    (committed, interim) => onHeard(my, committed, interim),
     (p) => { if (session === my) { stopSession(true); setScreen("read"); showMicProblem(p); } },
   );
 }
@@ -501,16 +579,16 @@ function celebrate(): void {
 /* ---------------- actions ---------------- */
 export const readerActions: Record<string, (a: HTMLElement) => void> = {
   pick: (a) => { if (!R) return; loadBook(R.shelf[Number(a.dataset.i)]); setScreen("home"); },
-  open: () => { if (!R) return; R.notice = null; setScreen("read"); },
+  open: () => { if (!R) return; R.notice = null; setScreen("read"); preloadEars(); },
   home: () => { stopSession(true); stopListen(); setScreen("home"); },
   sim: () => {
     if (!R) return;
     if (!(R.book as DemoBook).sim) loadBook(DEMO_BOOKS[1]);
     void runSim();
   },
-  again: () => { if (!R) return; R.result = null; setScreen("read"); },
+  again: () => { if (!R) return; R.result = null; setScreen("read"); preloadEars(); },
   listen: () => void listenFirst(),
-  stop: () => stopSession(false),
+  stop: () => void finishLive(),
   mic: () => runLive(),
   harakat: (a) => {
     if (!R) return;
