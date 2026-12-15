@@ -2,6 +2,7 @@
 // from scratch. Either way the story is saved "in review": no child sees it until a person
 // has checked the harakat and approved it.
 import Anthropic from "npm:@anthropic-ai/sdk@1.20.0";
+import { cleanQuiz, type QuizQuestion } from "../_shared/quiz.ts";
 import { adminClient, corsHeaders, fail, HttpError, int, json, readJson, requireTeacher, str } from "../_shared/http.ts";
 
 const MODEL = "claude-opus-5-5";
@@ -38,7 +39,7 @@ const SYSTEM =
 const SCHEMA = {
   type: "object",
   additionalProperties: false,
-  required: ["title", "passage", "glossary", "questions", "cover"],
+  required: ["title", "passage", "glossary", "quiz", "cover"],
   properties: {
     title: { type: "string", description: "Short title in fully vowelled MSA" },
     passage: { type: "string", description: "The passage in Modern Standard Arabic with full tashkeel on every word" },
@@ -51,7 +52,23 @@ const SCHEMA = {
         properties: { dialect: { type: "string" }, msa: { type: "string" }, en: { type: "string" } },
       },
     },
-    questions: { type: "array", items: { type: "string" } },
+    quiz: {
+      type: "array",
+      description: "Multiple-choice comprehension questions about the passage",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["t", "q", "en", "o", "a", "ev"],
+        properties: {
+          t: { type: "string", enum: ["find", "think"], description: "find: the answer is written in the passage; think: it has to be worked out" },
+          q: { type: "string", description: "The question in fully vowelled MSA" },
+          en: { type: "string", description: "The question in English, for the teacher" },
+          o: { type: "array", items: { type: "string" }, description: "Three short choices in vowelled MSA" },
+          a: { type: "integer", description: "Index (0-2) of the right choice" },
+          ev: { type: "string", description: "The words in the passage that prove the answer, copied character for character" },
+        },
+      },
+    },
     cover: { type: "string", enum: [...COVERS], description: "The illustration that best fits the story" },
   },
 };
@@ -60,7 +77,7 @@ interface Story {
   title: string;
   passage: string;
   glossary: { dialect: string; msa: string; en: string }[];
-  questions: string[];
+  quiz: QuizQuestion[];
   cover: string;
 }
 
@@ -76,7 +93,7 @@ function parseStory(text: string): Story {
       .filter((x: unknown) => x && typeof x === "object")
       .slice(0, 8)
       .map((x: Record<string, unknown>) => ({ dialect: String(x.dialect ?? ""), msa: String(x.msa ?? ""), en: String(x.en ?? "") })),
-    questions: (Array.isArray(g.questions) ? g.questions : []).slice(0, 5).map(String),
+    quiz: cleanQuiz(g.quiz, g.passage),
     cover: COVERS.includes(g.cover) ? g.cover : "book",
   };
 }
@@ -113,7 +130,7 @@ Deno.serve(async (req) => {
 - Reading level: ${level} on a 1–23 scale (1 = KG1 emergent reader, 23 = Grade 12). Keep the length close to the draft; simplify only words or sentences well above that level.
 ${focus === "other" ? "" : `- Decoding focus: ${FOCUS[focus]}. Where it fits naturally, prefer a word with these sounds, but do not rewrite the story for it.\n`}- Title: ${draftTitle ? `keep the teacher's title, vowelled: ${draftTitle}` : "suggest a short title that fits the story"}.
 - Dialect bridge: list up to 4 words a child who speaks ${DIALECTS[dialect]} Arabic at home would say for ideas in the passage, each with its MSA equivalent (vowelled, as it appears in the passage) and an English gloss.
-- Add 3 short comprehension questions in vowelled MSA.
+- Add 3 multiple-choice comprehension questions in vowelled MSA, each with 3 short choices and the index of the right one. Two ask for facts written in the passage (type "find"); one asks the reader to work something out (type "think"). For each, copy the words of the passage that prove the answer character for character. Vary which choice is right, and keep the wrong choices plausible but clearly wrong.
 - Choose the cover illustration that best fits the story.
 
 The teacher's draft:
@@ -124,7 +141,7 @@ ${draft}
 - Topic: ${topic}
 - Decoding focus: ${FOCUS[focus]}. Use several words with these sounds, including at least two natural minimal-pair contrasts where possible.
 - Dialect bridge: list 4 words a child who speaks ${DIALECTS[dialect]} Arabic at home would say for ideas in the passage, each with its MSA equivalent (vowelled, as it appears in the passage) and an English gloss.
-- Add 3 short comprehension questions in vowelled MSA.
+- Add 3 multiple-choice comprehension questions in vowelled MSA, each with 3 short choices and the index of the right one. Two ask for facts written in the passage (type "find"); one asks the reader to work something out (type "think"). For each, copy the words of the passage that prove the answer character for character. Vary which choice is right, and keep the wrong choices plausible but clearly wrong.
 - Choose the cover illustration that best fits the story.`;
 
     const client = new Anthropic({ apiKey });
@@ -167,7 +184,8 @@ ${draft}
       focus,
       dialect,
       glossary: story.glossary,
-      questions: story.questions,
+      quiz: story.quiz,
+      questions: story.quiz.map((q) => q.q),
       created_by: teacherId,
     }).select("*").single();
     if (error) throw error;

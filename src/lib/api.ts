@@ -1,4 +1,5 @@
 import { createClient, type Session, type SupabaseClient } from "@supabase/supabase-js";
+import type { QuizQuestion, Tried } from "../../supabase/functions/_shared/quiz.ts";
 import type { ErrorCategory, ReadError, ReadScore } from "../../supabase/functions/_shared/scoring.ts";
 import { store } from "./util.ts";
 
@@ -29,6 +30,7 @@ export interface Passage {
   dialect: string | null;
   glossary: { dialect: string; msa: string; en: string }[];
   questions: string[];
+  quiz: QuizQuestion[];
   created_at: string;
 }
 export interface ClassRow { id: string; name: string; join_code: string; benchmark_wcpm: number; created_at: string }
@@ -51,6 +53,12 @@ export interface ReadRow {
   errors: ReadError[];
   accuracy: number;
   wcpm: number;
+  /** The questions as asked after this read, and the choices tapped for each (null until answered). */
+  quiz: QuizQuestion[];
+  answers: Tried[] | null;
+  answered_at: string | null;
+  quiz_total: number;
+  quiz_right: number | null;
   created_at: string;
 }
 export interface AssignmentRow { id: string; passage_id: string; student_id: string; assigned_at: string; completed_at: string | null }
@@ -66,6 +74,7 @@ export interface ShelfBook {
   band_ar: string;
   cover: string;
   benchmark_wcpm: number;
+  quiz: QuizQuestion[];
   assigned?: boolean;
   done?: boolean;
 }
@@ -224,6 +233,8 @@ export const studentApi = {
   me: () => callFunction<StudentHome>("student", { action: "me", tz: Intl.DateTimeFormat().resolvedOptions().timeZone }, { "x-student-token": studentToken.get() ?? "" }),
   submit: (passage_id: string, transcript: string, seconds: number) =>
     callFunction<SubmitResult>("student", { action: "submit", passage_id, transcript, seconds }, { "x-student-token": studentToken.get() ?? "" }),
+  answers: (read_id: string, answers: Tried[]) =>
+    callFunction<{ right: number; total: number; already: boolean }>("student", { action: "answers", read_id, answers }, { "x-student-token": studentToken.get() ?? "" }),
   logout: () => callFunction<{ ok: boolean }>("student", { action: "logout" }, { "x-student-token": studentToken.get() ?? "" }),
 };
 
