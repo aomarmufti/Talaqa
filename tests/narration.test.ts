@@ -42,7 +42,7 @@ describe("Hala's recordings", () => {
   it("records the demo read with its slips and the passage's punctuation", () => {
     const b = DEMO_BOOKS[1];
     const segs = simSegments(buildSimScript(b, tokenizePassage(b.body)).evts);
-    expect(segs).toContain("دَهَبَ");
+    expect(segs).toContain("الْحُضَارَ");
     expect(segs).toContain("وَالْفَوَا…");
     expect(segs.some((s) => s.endsWith("الْجُمُعَةِ."))).toBe(true);
     expect(segs.filter((s) => s.startsWith("جَدِّهِ")).length).toBe(2);
