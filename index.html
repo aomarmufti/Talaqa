@@ -187,6 +187,11 @@ html[dir="rtl"] .tg{padding:6px 14px 6px 8px}
 .heard{margin:12px 26px 0;font:400 15px/1.8 var(--ar);direction:rtl;color:var(--ink-3);min-height:28px}
 .heard .lbl{font-family:var(--ui);font-size:12px;color:var(--ink-3);display:block;direction:ltr;text-align:left}
 html[dir="rtl"] .heard .lbl{direction:rtl;text-align:right}
+.tg.lf{padding:6px 14px;gap:6px}.tg.lf.on{background:var(--ink);color:#fff}
+.fine{margin:14px 0 0;font-size:14px;opacity:.85;max-width:60ch}
+.elist .ovr{margin-top:6px;font-size:13px;padding:4px 10px;border-radius:999px;box-shadow:inset 0 0 0 1.5px var(--line);background:var(--paper);min-height:32px}
+.elist li.overruled .wp,.elist li.overruled .c,.elist li.overruled .tp{opacity:.45}
+.elist li.overruled .ovr{background:var(--mint-soft);color:#0B6E48;box-shadow:none}
 .notice{margin:12px 26px 0;padding:12px 16px;border-radius:16px;background:var(--honey-soft);font-size:14px;color:#6B4C00}
 .bubble{position:absolute;z-index:5;transform:translate(-50%,-110%);background:var(--ink);color:#fff;border-radius:14px;padding:6px 12px;font:600 22px/1.4 var(--ar);pointer-events:none;white-space:nowrap;animation:pop .25s var(--ease)}
 /* result screen */
@@ -458,7 +463,7 @@ function align(ref, hyp){
 
 /* Arabic error taxonomy */
 const CATS = {
-  dialect:  {label:'Dialect interference', ar:'تأثير اللهجة',
+  dialect:  {label:'Home-dialect sound', ar:'صوت من لهجة البيت',
              tip:'Spoken dialect is replacing the Standard Arabic sound. Contrast them aloud: ثَوْب / تَوْب, ذَهَب / دَهَب, قَلَم / ءَلَم. Model it, then have the child echo-read.',
              tipAr:'اللهجة المحكية تحلّ محلّ صوت الفصحى. قارنوا بينهما بصوت عالٍ: ثَوْب / تَوْب، ذَهَب / دَهَب، قَلَم / ءَلَم. قدّم النطق نموذجًا، ثم اطلب من الطفل الترديد.'},
   emphatic: {label:'Emphatic vs plain letter', ar:'حرف مفخّم مقابل مرقّق',
@@ -693,7 +698,17 @@ function say(text, o={}){
     speechSynthesis.speak(u);
   });
 }
-function speakWord(w, o){ if(!('speechSynthesis' in window)) return; speechSynthesis.cancel(); ensureVoice().then(ok=>{ if(ok) say(w, o||{pitch:1, rate:.75}); else toast(L('No Arabic voice on this device. Try Microsoft Edge, or a Mac or iPad.','لا يوجد صوت عربي على هذا الجهاز. جرّب Microsoft Edge أو جهاز Mac أو iPad.')); }); }
+/* Inside the Claude viewer: Claude's own voice, dictation and model. Each is null elsewhere, and the page falls back. */
+const CAP = {tts:null, dict:null, sample:null};
+if(window.claude && typeof window.claude.use==='function'){
+  claude.use('tts').then(t=>{ CAP.tts=t; }).catch(()=>{});
+  claude.use('sample').then(x=>{ CAP.sample=x; if(S.modal && S.modal.fn===studioSheet) openModal(studioSheet, S.modal.arg); }).catch(()=>{});
+  claude.use('dictation').then(d=>{ if(d){ CAP.dict=d; wireDictation(d); } }).catch(()=>{});
+}
+function ttsWord(w){ return CAP.tts.speak(w, {language:'ar', rate:.8}); }
+function speakWord(w, o){
+  if(CAP.tts){ ttsWord(w).catch(e=>{ if(e && e.code==='not_granted') CAP.tts=null; }); return; }
+  if(!('speechSynthesis' in window)) return; speechSynthesis.cancel(); ensureVoice().then(ok=>{ if(ok) say(w, o||{pitch:1, rate:.75}); else toast(L('No Arabic voice on this device. Try Microsoft Edge, or a Mac or iPad.','لا يوجد صوت عربي على هذا الجهاز. جرّب Microsoft Edge أو جهاز Mac أو iPad.')); }); }
 
 /* ================= microphone ================= */
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -701,6 +716,30 @@ function micBlock(){
   if(!SR) return 'browser';
   try{ if(document.featurePolicy && !document.featurePolicy.allowsFeature('microphone')) return 'frame'; }catch(e){}
   return null;
+}
+
+function wireDictation(d){
+  d.onPartial(({text})=>{ if(session && session.dict){ session.interim=text; onTranscript(); } });
+  d.onFinal(({text})=>{
+    if(!session || !session.dict) return;
+    session.finalText += text; session.interim=''; onTranscript();
+    const ops=align(tokens, tokenizeTranscript(session.finalText));
+    const last=ops.filter(o=>o.ref && (o.type==='ok'||o.type==='sub')).pop();
+    if(last && last.ref===tokens[tokens.length-1]) setTimeout(()=>finishDictation(), 400);
+  });
+  d.onState(({state, reason})=>{
+    if(!session || !session.dict) return;
+    if(state==='listening' && !session.heard){ session.heard=true; session.t0=performance.now(); S.notice=null; document.querySelector('#v-student .notice')?.remove(); }
+    if(state==='idle' && !session.stopping){
+      if(['viewer_stopped','hidden','time_limit'].includes(reason) && session.heard){ session.tEnd=performance.now(); stopSession(false); }
+      else { stopSession(true); setScreen('read'); openModal(micSheet, 'd_'+(reason||'upstream_error')); }
+    }
+  });
+}
+function finishDictation(){
+  const my=session; if(!my || !my.dict || my.stopping) return;
+  my.stopping=true; my.tEnd=performance.now();
+  CAP.dict.stop().catch(()=>{}).finally(()=>{ if(session===my) stopSession(false); });
 }
 
 /* ================= story ================= */
@@ -734,7 +773,8 @@ function slides(){
         <div><div class="ic">${I.ear}</div><h4>${L('Listen','تُصغي')}</h4><p>${L('Every word is checked, and every slip gets an Arabic reason.','تُفحص كل كلمة، ولكل خطأ سبب عربي واضح.')}</p></div>
         <div><div class="ic">${I.spark}</div><h4>${L('Teach','يعلّم')}</h4><p>${L("Tomorrow's groups, and a practice story for each.",'مجموعات الغد، وقصة تدريب لكل مجموعة.')}</p></div>
       </div>
-      <button class="cta" data-act="demo">${L('Watch Hala read','شاهدوا هالة وهي تقرأ')} ${ARW()}</button>`},
+      <button class="cta" data-act="demo">${L('Watch Hala read','شاهدوا هالة وهي تقرأ')} ${ARW()}</button>
+      <p class="fine">${L("Hala's read is scripted to show the experience. Proving Talaqa hears real children as well as a teacher does is the pilot's first job.",'قراءة هالة مُعدّة مسبقًا لعرض التجربة. أول مهمة للتجربة الميدانية أن تُثبت أن «طلاقة» تسمع الأطفال الحقيقيين كما يسمعهم المعلّم.')}</p>`},
    {tone:'night', html:`<div class="cols"><div>
       <h2>${L('One more thing.','وشيء آخر.')}</h2>
       <p class="lead">${L("Talaqa writes the next story for her: built around the two sounds she's missing, with a bridge from the Arabic she speaks at home.",'تكتب «طلاقة» القصة التالية لها: مبنية حول الصوتين اللذين ينقصانها، مع جسر من العربية التي تتحدثها في البيت.')}</p>
@@ -748,9 +788,10 @@ function slides(){
       <p class="lead">${L('Levelled libraries, schools and teachers are already in place. The missing piece is the listening, and the evidence it creates.','المكتبات المتدرّجة والمدارس والمعلّمون موجودون. القطعة الناقصة هي الإصغاء، والأدلة التي يصنعها.')}</p>
       <button class="cta" data-act="view" data-v="student">${L('Try it yourself','جرّبوه بأنفسكم')} ${ARW()}</button></div>
       <div class="road">
-        <div><b>${L('Weeks 0–6','الأسابيع 0–6')}</b><p>${L('Pilot in 5 schools on existing levelled books. Measure agreement with teachers.','تجربة في 5 مدارس على الكتب المتدرّجة الحالية، وقياس الاتفاق مع المعلّمين.')}</p></div>
-        <div><b>${L('Months 2–6','الأشهر 2–6')}</b><p>${L("Train a speech model on consented recordings of children reading Arabic.",'تدريب نموذج كلام على تسجيلات أطفال يقرؤون العربية بموافقة أسرهم.')}</p></div>
+        <div><b>${L('Weeks 0–6','الأسابيع 0–6')}</b><p>${L('Pilot in 5 schools on existing levelled books, with headsets. The bar: Talaqa agrees with the teacher on 9 slips in 10.','تجربة في 5 مدارس على الكتب المتدرّجة الحالية مع سماعات رأس. المعيار: أن تتفق «طلاقة» مع المعلّم في 9 أخطاء من كل 10.')}</p></div>
+        <div><b>${L('Months 2–6','الأشهر 2–6')}</b><p>${L("Train a speech model on recordings parents consent to, kept in the region and deletable at any time. Every teacher correction makes it better.",'تدريب نموذج كلام على تسجيلات يوافق عليها الأهل، تُحفظ داخل المنطقة ويمكن حذفها في أي وقت. وكل تصحيح من المعلّم يحسّنه.')}</p></div>
         <div><b>${L('Months 6–12','الأشهر 6–12')}</b><p>${L('Score harakat and case endings, and publish the first Arabic reading-fluency norms by grade.','تقييم الحركات والإعراب، ونشر أول معايير لطلاقة القراءة بالعربية حسب الصف.')}</p></div>
+        <div><b>${L('Always','دائمًا')}</b><p>${L('Practice stories are written with Claude and checked by an Arabic editor before any child reads them.','تُكتب قصص التدريب باستخدام Claude ويراجعها محرّر لغة عربية قبل أن يقرأها أي طفل.')}</p></div>
       </div></div>`},
   ];
 }
@@ -799,7 +840,8 @@ function readHtml(){
   const label = act ? (session.mode==='live' ? L('Listening…','أستمع…') : L('Hala is reading…','هالة تقرأ…')) : L('Listen to Hala read','استمع إلى هالة تقرأ');
   const sub = act ? L('Tap to stop and score','اضغط للإيقاف والتقييم') : L('A demo reader, with a few typical slips','قارئة تجريبية، مع أخطاء شائعة');
   return `<div class="rtop"><button class="iconbtn back" data-act="home" aria-label="${L('Back','رجوع')}">${I.back}</button><span class="rtitle" lang="ar">${esc(b.title)}</span>
-      <div class="toggles"><button class="tg" data-act="harakat" aria-pressed="${S.harakat}">${L('Harakat','الحركات')}<i></i></button>
+      <div class="toggles"><button class="tg lf" data-act="listen" ${act?'disabled style="opacity:.4"':''}>${I.speaker} ${L('Listen first','استمع أولًا')}</button>
+      <button class="tg" data-act="harakat" aria-pressed="${S.harakat}">${L('Harakat','الحركات')}<i></i></button>
       <button class="tg" data-act="sound" aria-pressed="${S.sound}">${L('Sound','الصوت')}<i></i></button></div></div>
     <div class="page" id="passage" lang="ar"></div>
     ${S.notice?`<div class="notice">${esc(S.notice)}</div>`:''}
@@ -855,6 +897,31 @@ function score(ops, seconds){
           wcpm: seconds>0? correct/(seconds/60) : 0, seconds, extras: ops.filter(o=>o.type==='ins')};
 }
 
+/* ----- listen first: a model reading, phrase by phrase, nothing scored ----- */
+let listenRun = 0;
+function phrasesOf(toks){ const out=[]; let cur=[]; toks.forEach((t,k)=>{ cur.push(k); if(/[.!?؟،؛:»]$/.test(t.disp) || cur.length>=6){ out.push(cur); cur=[]; } }); if(cur.length) out.push(cur); return out; }
+function stopListen(){ if(!S.listening) return; listenRun++; S.listening=false; if('speechSynthesis' in window) speechSynthesis.cancel(); if(CAP.tts) try{ CAP.tts.stop(); }catch(e){}
+  document.querySelectorAll('#passage .w.cur').forEach(e=>e.classList.remove('cur')); document.querySelector('.tg.lf')?.classList.remove('on'); }
+async function listenFirst(){
+  if(session) return;
+  if(S.listening){ stopListen(); return; }
+  const run = ++listenRun; S.listening = true; document.querySelector('.tg.lf')?.classList.add('on');
+  const ph = phrasesOf(tokens);
+  const mark = i => document.querySelectorAll('#passage .w').forEach((e,k)=>e.classList.toggle('cur', !!ph[i] && ph[i].includes(k)));
+  const text = i => ph[i].map(k=>tokens[k].disp).join(' ');
+  if(CAP.tts){
+    const off = CAP.tts.onLine(({line, id})=>{ if(run===listenRun) mark(id!=null ? +id : line); });
+    try{ await CAP.tts.speak(ph.map((x,i)=>({text:text(i), id:String(i), language:'ar', rate:.85}))); }catch(e){ if(e && e.code==='not_granted') CAP.tts=null; }
+    finally{ try{ off(); }catch(e){} }
+  } else if('speechSynthesis' in window && await ensureVoice()){
+    speechSynthesis.cancel();
+    for(let i=0;i<ph.length && run===listenRun;i++){ mark(i); await say(text(i), {pitch:1, rate:.8}); }
+  } else {
+    toast(L('No Arabic voice on this device. Try Microsoft Edge, or a Mac or iPad.','لا يوجد صوت عربي على هذا الجهاز. جرّب Microsoft Edge أو جهاز Mac أو iPad.'));
+  }
+  if(run===listenRun) stopListen();
+}
+
 /* ----- session engine ----- */
 let barsTimer = null;
 function animateBars(on){
@@ -863,7 +930,7 @@ function animateBars(on){
   set(); if(on && !reduced) barsTimer=setInterval(set,110);
 }
 function startSession(mode){
-  stopSession(true);
+  stopSession(true); stopListen();
   session = {mode, finalText:'', interim:'', t0:performance.now(), simTime:0, timerId:null, timeouts:[], rec:null, active:true};
   S.result = null;
   setScreen('read');
@@ -871,7 +938,7 @@ function startSession(mode){
   session.timerId = setInterval(()=>{ const t=$('timer'); if(t) t.textContent = fmt(elapsed()); }, 200);
   animateBars(true);
 }
-function elapsed(){ if(!session) return 0; return session.mode==='sim'? session.simTime : (performance.now()-session.t0)/1000; }
+function elapsed(){ if(!session) return 0; return session.mode==='sim'? session.simTime : ((session.tEnd||performance.now())-session.t0)/1000; }
 function onTranscript(){
   const text = (session.finalText+' '+session.interim).trim();
   const h=$('heardTxt'); if(h) h.textContent = text;
@@ -884,6 +951,8 @@ function stopSession(silent){
   clearInterval(session.timerId); session.timeouts.forEach(clearTimeout);
   if(session.rec){ try{ session.rec.onend=null; session.rec.stop(); }catch(e){} }
   if('speechSynthesis' in window) speechSynthesis.cancel();
+  if(CAP.tts && session.mode==='sim') try{ CAP.tts.stop(); }catch(e){}
+  if(session.dict && CAP.dict && CAP.dict.active()) CAP.dict.stop().catch(()=>{});
   const secs = elapsed(), text=(session.finalText+' '+session.interim).trim();
   session = null; animateBars(false);
   if(silent) return;
@@ -916,12 +985,23 @@ function buildSimScript(p){
 }
 async function runSim(){
   S.notice = null;
-  const voiced = S.sound && 'speechSynthesis' in window && await ensureVoice();
-  if(S.sound && !voiced) S.notice = L("This device has no Arabic voice, so the demo reader is silent. Open the page in Microsoft Edge, or on a Mac or iPad, to hear her.",'لا يوجد صوت عربي على هذا الجهاز، لذلك تقرأ القارئة التجريبية بصمت. افتح الصفحة في Microsoft Edge أو على جهاز Mac أو iPad لتسمعها.');
+  const tts = S.sound ? CAP.tts : null;
+  const voiced = !tts && S.sound && 'speechSynthesis' in window && await ensureVoice();
+  if(S.sound && !tts && !voiced) S.notice = L("This device has no Arabic voice, so the demo reader is silent. Open the page in Microsoft Edge, or on a Mac or iPad, to hear her.",'لا يوجد صوت عربي على هذا الجهاز، لذلك تقرأ القارئة التجريبية بصمت. افتح الصفحة في Microsoft Edge أو على جهاز Mac أو iPad لتسمعها.');
   startSession('sim');
   const my = session, {evts,end} = buildSimScript(S.book);
   const show = k => { const words = evts.slice(0,k+1).map(x=>x.w); my.finalText = words.slice(0,-1).join(' '); my.interim = words[words.length-1]; my.simTime = evts[k].t; onTranscript(); };
-  if(voiced){
+  if(tts){
+    // One reading, one word per line: each line's start lights up its word.
+    // If Claude's voice stops early (Stop pressed in the viewer, a limit), Hala finishes silently.
+    let shown = -1, spoken = false;
+    const off = tts.onLine(({line, id})=>{ const k = id!=null ? +id : line; if(session===my && k>=0 && k<evts.length){ shown=k; show(k); } });
+    try{ await tts.speak(evts.map((e,k)=>({text:e.s, id:String(k), language:'ar', rate:.85}))); spoken = true; }
+    catch(e){ if(e && e.code==='not_granted') CAP.tts=null; }
+    finally{ try{ off(); }catch(e){} }
+    if(session!==my) return;
+    if(!spoken && shown+1<evts.length) await silentRun(my, evts, end, shown+1, show);
+  } else if(voiced){
     speechSynthesis.cancel();
     for(let k=0;k<evts.length;k++){
       if(session!==my) return;
@@ -932,21 +1012,33 @@ async function runSim(){
       await wait(gap);
     }
   } else {
-    const SPEED = 1.6, startWall = performance.now();
-    clearInterval(my.timerId);
-    my.timerId = setInterval(()=>{ if(session!==my) return; my.simTime=Math.min(end,(performance.now()-startWall)/1000*SPEED); const t=$('timer'); if(t) t.textContent=fmt(my.simTime); },120);
-    await new Promise(res=>{
-      evts.forEach((e,k)=>my.timeouts.push(setTimeout(()=>{ if(session===my) show(k); }, e.t/SPEED*1000)));
-      my.timeouts.push(setTimeout(res, end/SPEED*1000+50));
-    });
+    await silentRun(my, evts, end, 0, show);
   }
   if(session!==my) return;
   my.simTime = end; my.finalText = evts.map(x=>x.w).join(' '); my.interim='';
   stopSession(false);
 }
 
+function silentRun(my, evts, end, from, show){
+  const SPEED = 1.6, t0 = from ? evts[from].t : 0, startWall = performance.now();
+  clearInterval(my.timerId);
+  my.timerId = setInterval(()=>{ if(session!==my) return; my.simTime=Math.min(end, t0+(performance.now()-startWall)/1000*SPEED); const t=$('timer'); if(t) t.textContent=fmt(my.simTime); },120);
+  return new Promise(res=>{
+    evts.forEach((e,k)=>{ if(k>=from) my.timeouts.push(setTimeout(()=>{ if(session===my) show(k); }, (e.t-t0)/SPEED*1000)); });
+    my.timeouts.push(setTimeout(res, (end-t0)/SPEED*1000+50));
+  });
+}
+
 /* ----- live microphone ----- */
 function runLive(){
+  if(CAP.dict){
+    const p = CAP.dict.start({language:'ar'});
+    S.notice = L('Allow the microphone if Claude asks, then start reading.','اسمح بالميكروفون إن طلب Claude ذلك، ثم ابدأ القراءة.');
+    startSession('live');
+    const my = session; my.dict = true;
+    p.catch(e=>{ if(session!==my || my.stopping) return; stopSession(true); setScreen('read'); openModal(micSheet, 'd_'+((e&&e.code)||'upstream_error')); });
+    return;
+  }
   const why = micBlock();
   if(why){ openModal(micSheet, why); return; }
   S.notice = null;
@@ -973,7 +1065,15 @@ function micSheet(why){
     frame: L("The microphone is switched off inside this preview window. That's a browser safety rule, not a fault in Talaqa.",'الميكروفون مُعطّل داخل نافذة المعاينة هذه. هذه قاعدة أمان في المتصفح، وليست خللًا في «طلاقة».'),
     browser: L("This browser can't turn speech into text. Use Google Chrome or Microsoft Edge on a laptop.",'هذا المتصفح لا يحوّل الكلام إلى نص. استخدم Google Chrome أو Microsoft Edge على حاسوب.'),
     denied: L('Microphone permission was blocked. Allow it from the icon in the address bar, then try again.','تم حظر إذن الميكروفون. اسمح به من الرمز في شريط العنوان، ثم حاول مجددًا.'),
-  }[why];
+    d_not_granted: L("Claude's dictation is switched off for this page, or the browser blocks the microphone. You can turn it on from the page's Permissions menu.",'إملاء Claude مُعطّل لهذه الصفحة، أو أن المتصفح يحظر الميكروفون. يمكنك تفعيله من قائمة الأذونات في الصفحة.'),
+    d_dismissed: L('The microphone question was closed. Press "Read it myself" again to answer it.','أُغلق سؤال الميكروفون. اضغط «سأقرأ بنفسي» مرة أخرى للإجابة عنه.'),
+    d_unavailable: L("Claude's dictation isn't available in Arabic for this account yet.",'إملاء Claude غير متاح بالعربية لهذا الحساب بعد.'),
+    d_rate_limited: L('The microphone is busy right now. Wait a moment, then try again.','الميكروفون مشغول الآن. انتظر قليلًا ثم حاول مجددًا.'),
+    d_upstream_error: L("The microphone or Claude's speech service didn't respond. Try again in a moment.",'لم يستجب الميكروفون أو خدمة الكلام في Claude. حاول مجددًا بعد قليل.'),
+  }[why] || L("The microphone or Claude's speech service didn't respond. Try again in a moment.",'لم يستجب الميكروفون أو خدمة الكلام في Claude. حاول مجددًا بعد قليل.');
+  if(why.startsWith('d_') && why!=='d_unavailable') return `<div class="bar"><button class="iconbtn" data-act="closeModal" aria-label="${L('Close','إغلاق')}">${I.close}</button></div>
+    <h1>${L('Read it yourself','اقرأ بنفسك')}</h1><p>${msg}</p>
+    <p class="meta">${L('Until then, "Listen to Hala read" shows the whole experience.','حتى ذلك الحين، يعرض زر «استمع إلى هالة تقرأ» التجربة كاملة.')}</p>`;
   return `<div class="bar"><button class="iconbtn" data-act="closeModal" aria-label="${L('Close','إغلاق')}">${I.close}</button></div>
     <h1>${L('Read it yourself','اقرأ بنفسك')}</h1><p>${msg}</p>
     <h4>${L('To read aloud with your own voice','لتقرأ بصوتك')}</h4>
@@ -1078,7 +1178,7 @@ function renderTeacher(){
   const groups = groupsOf().map(([k,arr])=>`<div class="grp"><div class="gh"><span class="sym" lang="ar">${SYM[k]}</span><div><h3>${catLabel(k)}</h3><span>${L(`${arr.length} readers · 15 minutes`,`${arr.length} قرّاء · 15 دقيقة`)}</span></div></div>
       <div class="faces">${arr.slice(0,10).map(face).join('')}</div>
       <div class="mini">${mini[k]}</div>
-      ${S.assigned[k] ? `<span class="pill" style="align-self:flex-start;background:var(--mint-soft);color:#0B6E48">${I.check} ${L('Practice story assigned','قصة التدريب أُرسلت')}</span>` : `<button class="btn dark sm" data-act="studio" data-cat="${k}">${L('Write a practice story','اكتب قصة تدريب')}</button>`}</div>`).join('');
+      ${S.assigned[k] ? `<span class="pill" style="align-self:flex-start;background:var(--mint-soft);color:#0B6E48">${I.check} ${L("With the editor, then to the group",'لدى المحرّر، ثم إلى المجموعة')}</span>` : `<button class="btn dark sm" data-act="studio" data-cat="${k}">${L('Write a practice story','اكتب قصة تدريب')}</button>`}</div>`).join('');
   const rows=[...students].sort((a,b)=>{const o={crit:0,warn:1,good:2};return (b.live-a.live) || o[statusOf(a).k]-o[statusOf(b).k] || a.now-b.now;});
   const tot={}; students.forEach(s=>Object.entries(s.errs).forEach(([k,v])=>tot[k]=(tot[k]||0)+v));
   const sum=Object.values(tot).reduce((a,b)=>a+b,0), erows=Object.entries(tot).sort((a,b)=>b[1]-a[1]), max=erows[0][1];
@@ -1087,7 +1187,7 @@ function renderTeacher(){
      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-act="pack">${L('Inspection evidence pack','ملف أدلة التفتيش')}</button></div></div>
    <section class="plan"><h2>${L("Tomorrow's plan",'خطة الغد')}</h2><p>${L("Talaqa grouped the readers who need you by the sound they're missing.",'جمّعت «طلاقة» القرّاء الذين يحتاجونك حسب الصوت الذي ينقصهم.')}</p><div class="groups">${groups || `<div class="grp">${L('Everyone is on track.','الجميع على المسار.')}</div>`}</div></section>
    <div class="kpis">
-     <div class="kpi"><div class="k">${L('Median words a minute','وسيط الكلمات في الدقيقة')}</div><div class="v">${mN}</div><div class="d"><span class="up" dir="ltr">▲ ${mN-mB}</span> ${L(`since September · benchmark ${CLASS_BENCH}`,`منذ سبتمبر · المعيار ${CLASS_BENCH}`)}</div></div>
+     <div class="kpi"><div class="k">${L('Median words a minute','وسيط الكلمات في الدقيقة')}</div><div class="v">${mN}</div><div class="d"><span class="up" dir="ltr">▲ ${mN-mB}</span> ${L(`since September · provisional benchmark ${CLASS_BENCH}`,`منذ سبتمبر · معيار مؤقت ${CLASS_BENCH}`)}</div></div>
      <div class="kpi"><div class="k">${L('At or above benchmark','عند المعيار أو أعلى')}</div><div class="v">${aN}<small> / ${students.length}</small></div><div class="d">${L(`up from ${aB} in September`,`ارتفاعًا من ${aB} في سبتمبر`)}</div></div>
      <div class="kpi"><div class="k">${L('Need you this week','يحتاجونك هذا الأسبوع')}</div><div class="v">${nCrit}</div><div class="d">${L('below 90% accuracy or well under benchmark','دقة أقل من 90% أو أقل بكثير من المعيار')}</div></div>
      <div class="kpi"><div class="k">${L('Level changes ready','تغييرات مستوى جاهزة')}</div><div class="v">${ups+downs}</div><div class="d">${L(`${ups} up · ${downs} down · one tap to approve`,`${ups} صعود · ${downs} نزول · بنقرة واحدة`)}</div></div>
@@ -1116,7 +1216,7 @@ function trendChart(s){
   const d=v.map((t,i)=>`${i?'L':'M'}${x(i)},${y(t)}`).join('');
   return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(L('Words a minute over the term','الكلمات في الدقيقة خلال الفصل'))}: ${v.join(', ')}">
     <line x1="${pl}" x2="${W-pr}" y1="${y(CLASS_BENCH)}" y2="${y(CLASS_BENCH)}" stroke="#D8D2C8" stroke-dasharray="4 4"/>
-    <text x="${W-pr}" y="${y(CLASS_BENCH)-6}" text-anchor="end" font-size="12" fill="#938DA3">${L('benchmark','المعيار')} ${CLASS_BENCH}</text>
+    <text x="${W-pr}" y="${y(CLASS_BENCH)-6}" text-anchor="end" font-size="12" fill="#938DA3">${L('provisional benchmark','معيار مؤقت')} ${CLASS_BENCH}</text>
     <path d="${d} L${x(v.length-1)},${H-pb} L${x(0)},${H-pb}Z" fill="var(--sky)" opacity=".08"/>
     <path d="${d}" fill="none" stroke="var(--sky)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
     ${v.map((t,i)=>`<circle cx="${x(i)}" cy="${y(t)}" r="${i===v.length-1?5:3.5}" fill="${i===v.length-1?'var(--sky)':'#fff'}" stroke="var(--sky)" stroke-width="2"/><text x="${x(i)}" y="${H-8}" text-anchor="middle" font-size="12" fill="#938DA3">${lab[i]}</text>`).join('')}
@@ -1138,13 +1238,17 @@ function renderDrawer(){
   const st=statusOf(s), mv=levelMove(s), R=s.read, te=topErr(s);
   let readSec;
   if(R){
-    const states = finalStates(R.ops, R.toks), nSelf=R.r.extras.filter(e=>e.kind==='self-correction').length, nRep=R.r.extras.filter(e=>e.kind==='repetition').length;
+    const ov = R.over || {}, nOv = Object.values(ov).filter(Boolean).length, cor = R.r.correct + nOv;
+    const acc = cor / R.r.reached, wpm = cor / (R.seconds/60);
+    const states = finalStates(R.ops, R.toks);
+    R.items.forEach(({o},i)=>{ if(ov[i] && o.ref){ const k=R.toks.indexOf(o.ref); if(k>=0) states[k]={cls:''}; } });
+    const nSelf=R.r.extras.filter(e=>e.kind==='self-correction').length, nRep=R.r.extras.filter(e=>e.kind==='repetition').length;
     const words = R.toks.map((t,k)=>`<span class="w ${states[k].cls}"${states[k].tip?` data-tip="${esc(states[k].tip)}"`:''}>${esc(S.harakat?t.disp:stripDiacritics(t.disp))}</span>`).join(' ');
     readSec = `<div class="dsec"><h3>${L('Latest read','آخر قراءة')} · <span lang="ar">${esc(R.book.title)}</span></h3>
-      <p class="sub" style="margin:0 0 10px">${L(`${Math.round(R.r.wcpm)} words a minute · ${Math.round(R.r.acc*100)}% accuracy · ${nSelf} self-correction and ${nRep} repetition, not counted as errors`,`${Math.round(R.r.wcpm)} كلمة في الدقيقة · دقة ${Math.round(R.r.acc*100)}% · تصحيح ذاتي: ${nSelf} · تكرار: ${nRep} (لا تُحسب أخطاءً)`)}</p>
+      <p class="sub" style="margin:0 0 10px">${L(`${Math.round(wpm)} words a minute · ${Math.round(acc*100)}% accuracy · ${nSelf} self-correction and ${nRep} repetition, not counted as errors${nOv?` · ${nOv} mark${nOv>1?'s':''} overruled by you`:''}`,`${Math.round(wpm)} كلمة في الدقيقة · دقة ${Math.round(acc*100)}% · تصحيح ذاتي: ${nSelf} · تكرار: ${nRep} (لا تُحسب أخطاءً)${nOv?` · ${nOv} علامة ألغيتَها`:''}`)}</p>
       <div class="page" lang="ar">${words}</div></div>
-      <div class="dsec"><h3>${L('Every slip, with a reason','كل خطأ، مع سببه')}</h3><ul class="elist">${R.items.map(({o,c})=>`<li><div class="wp" lang="ar">${o.type==='omit'?`<s>${esc(o.ref.disp)}</s>`:`${esc(o.ref.disp)} ← <s>${esc(o.hyp)}</s>`}</div>
-        <div><div class="c">${catLabel(c.cat)}${c.detail?`<span class="tag">${LANG==='ar'?esc(detailOf(c)):bidi(esc(detailOf(c)))}</span>`:''}</div><div class="tp">${bidiIf(catTip(c.cat))}</div></div></li>`).join('')}</ul></div>`;
+      <div class="dsec"><h3>${L('Every slip, with a reason','كل خطأ، مع سببه')}</h3><ul class="elist">${R.items.map(({o,c},i)=>`<li class="${ov[i]?'overruled':''}"><div class="wp" lang="ar">${o.type==='omit'?`<s>${esc(o.ref.disp)}</s>`:`${esc(o.ref.disp)} ← <s>${esc(o.hyp)}</s>`}</div>
+        <div><div class="c">${catLabel(c.cat)}${c.detail?`<span class="tag">${LANG==='ar'?esc(detailOf(c)):bidi(esc(detailOf(c)))}</span>`:''}</div><div class="tp">${bidiIf(catTip(c.cat))}<button class="ovr" data-act="overrule" data-i="${i}">${ov[i]?`${I.check} ${L('Marked correct by you. Talaqa learns from this.','علّمتَها صحيحة، وتتعلّم «طلاقة» من ذلك.')}`:L('Not a mistake','ليست خطأ')}</button></div></div></li>`).join('')}</ul></div>`;
   } else {
     const tot=Object.values(s.errs).reduce((a,b)=>a+b,0), es=Object.entries(s.errs).sort((a,b)=>b[1]-a[1]).slice(0,4);
     readSec = `<div class="dsec"><h3>${L('Slips this term','الأخطاء هذا الفصل')}</h3><div class="erbars">${es.map(([k,v])=>`<div class="erow"><span>${catLabel(k)}</span><span class="pc">${Math.round(v/tot*100)}%</span><div class="tr"><div class="fl" style="width:${v/es[0][1]*100}%"></div></div></div>`).join('')}</div>
@@ -1188,12 +1292,13 @@ function packSheet(){
    <p>${L(`${nMoves} level changes recommended this week from running-record accuracy bands.`,`عدد تغييرات المستوى الموصى بها هذا الأسبوع: ${nMoves}، بناءً على نطاقات دقة سجل القراءة.`)}</p>
    <h4>${L('5. Partnership with families','5. الشراكة مع الأسرة')}</h4>
    <p>${L('A bilingual message goes home after every read, with a 5-minute activity matched to the slip.','تُرسل رسالة ثنائية اللغة إلى البيت بعد كل قراءة، مع نشاط من 5 دقائق يناسب نوع الخطأ.')}</p>
+   <p class="meta">${L(`The benchmark of ${CLASS_BENCH} words a minute is provisional until the pilot sets Arabic norms by grade.`,`معيار ${CLASS_BENCH} كلمة في الدقيقة مؤقت حتى تضع التجربة معايير عربية حسب الصف.`)}</p>
    <p class="meta">${L('Prototype output. Wording to be aligned with the inspection framework in use.','مخرجات نموذج أولي، وتُضبط الصياغة وفق إطار التفتيش المعتمد.')}</p>`;
 }
 function studioSheet(cat){
   const g=S.gen, fi = g===SAMPLE_GEN && cat ? CAT_FOCUS[cat] : g.focusIdx, f=FOCUS[g.focusIdx]||FOCUS[0], d=DIALECTS[g.dialectIdx]||DIALECTS[0];
   const words = tokenizePassage(g.passage).length;
-  const status = S.genMsg ? S.genMsg : S.genLive ? L('Written live by Claude. Have an Arabic specialist review it before it reaches children.','كتبها Claude مباشرةً. اطلب من مختص في العربية مراجعتها قبل أن تصل إلى الأطفال.') : L('A ready-made example. Add an Anthropic API key to write a new one live.','مثال جاهز. أضف مفتاح Anthropic API لكتابة قصة جديدة مباشرةً.');
+  const status = S.genMsg ? S.genMsg : S.genLive ? L("Written live by Claude. An Arabic editor checks the harakat before it reaches children.",'كتبها Claude مباشرةً. يراجع محرّر لغة عربية الحركات قبل أن تصل إلى الأطفال.') : CAP.sample ? L('A ready-made example. Press "Write with Claude" to write a new one for this group.','مثال جاهز. اضغط «اكتب باستخدام Claude» لكتابة قصة جديدة لهذه المجموعة.') : L('A ready-made example. Add an Anthropic API key to write a new one live.','مثال جاهز. أضف مفتاح Anthropic API لكتابة قصة جديدة مباشرةً.');
   return `<div class="bar"><button class="iconbtn" data-act="closeModal" aria-label="${L('Close','إغلاق')}">${I.close}</button></div>
    <h1>${L('Practice story','قصة تدريب')}${cat?` · ${catLabel(cat)}`:''}</h1><p class="status-line">${esc(status)}</p>
    <div class="studio"><div>
@@ -1208,15 +1313,49 @@ function studioSheet(cat){
      <label>${L('Topic','الموضوع')}<input id="gTopic" value="${esc(L('A day at the beach','يوم على الشاطئ'))}"></label>
      <label>${L('Sounds to practise','الأصوات المستهدفة')}<select id="gFocus">${FOCUS.map((x,i)=>`<option value="${i}" ${i===fi?'selected':''}>${esc(L(x.en,x.ar))}</option>`).join('')}</select></label>
      <label>${L('Home dialect','لهجة البيت')}<select id="gDialect">${DIALECTS.map((x,i)=>`<option value="${i}" ${i===g.dialectIdx?'selected':''}>${esc(L(x.en,x.ar))}</option>`).join('')}</select></label>
-     <label>${L('Anthropic API key (stays in this browser)','مفتاح Anthropic API (يبقى في هذا المتصفح)')}<input id="gKey" type="password" dir="ltr" placeholder="sk-ant-…" value="${esc(store.get('talaqa_key')||'')}"></label>
+     ${CAP.sample?'':`<label>${L('Anthropic API key (stays in this browser)','مفتاح Anthropic API (يبقى في هذا المتصفح)')}<input id="gKey" type="password" dir="ltr" placeholder="sk-ant-…" value="${esc(store.get('talaqa_key')||'')}"></label>`}
      <button class="btn dark" id="btnGen" data-act="generate" style="width:100%;justify-content:center">${L('Write with Claude','اكتب باستخدام Claude')}</button>
      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
-       ${cat?`<button class="btn sun" data-act="assign" data-cat="${cat}">${L('Assign to the group','أرسلها إلى المجموعة')}</button>`:''}
+       ${cat?`<button class="btn sun" data-act="assign" data-cat="${cat}">${L('Check, then assign','راجِع ثم أرسِل')}</button>`:''}
        <button class="btn" data-act="useGen">${L('Read it on the iPad','اقرأها على iPad')}</button></div>
    </div></div>`;
 }
+function genPrompt(level, topic, focusIdx, dialectIdx){
+  return `Write one original reading passage.
+- Reading level: ${level} on a 1–23 scale (1 = KG1 emergent reader, 23 = Grade 12). Aim for about ${Math.round(12+level*4.5)} words with vocabulary and sentence length suited to that level.
+- Topic: ${topic}
+- Decoding focus: ${FOCUS[focusIdx].en}. Use several words with these sounds, including at least two natural minimal-pair contrasts where possible.
+- Dialect bridge: list 4 words a child who speaks ${DIALECTS[dialectIdx].en} Arabic at home would say for ideas in the passage, each with its MSA equivalent (vowelled, as it appears in the passage) and an English gloss.
+- Add 3 short comprehension questions in vowelled MSA.`;
+}
+const GEN_RULES = 'You write leveled Arabic reading passages for children in Arab-world schools. You write Modern Standard Arabic with complete, grammatically correct tashkeel (including case endings) on every word. Content is warm, culturally relevant to the Arab world, and free of anything unsuitable for children.';
+async function generateInViewer(cat){
+  const btn=$('btnGen'); btn.disabled=true; btn.innerHTML=`<span class="spin"></span> ${L('Writing… about a minute','جارٍ الكتابة… نحو دقيقة')}`;
+  const level=+$('gLevel').value, topic=$('gTopic').value, focusIdx=+$('gFocus').value, dialectIdx=+$('gDialect').value;
+  try{
+    const g = await CAP.sample.json(GEN_RULES + '\n\n' + genPrompt(level, topic, focusIdx, dialectIdx) +
+      '\n\nReply with only one JSON object: {"title": string, "passage": string, "glossary": [{"dialect": string, "msa": string, "en": string}], "questions": [string]}', {modelTier:'default'});
+    if(!g || typeof g.title!=='string' || typeof g.passage!=='string' || !g.passage.trim()) throw {code:'invalid_json', message:'unexpected reply: '+JSON.stringify(g).slice(0,200)};
+    S.gen = {title:g.title, passage:g.passage, level, focusIdx, dialectIdx, cover:'beach',
+      glossary:(Array.isArray(g.glossary)?g.glossary:[]).filter(x=>x&&typeof x==='object').slice(0,6).map(x=>({dialect:String(x.dialect||''), msa:String(x.msa||''), en:String(x.en||'')})),
+      questions:(Array.isArray(g.questions)?g.questions:[]).slice(0,5).map(String)};
+    S.genLive=true; S.genMsg=null;
+  }catch(e){
+    const c = e && e.code;
+    console.warn('Talaqa: Claude could not write the story:', c, e && e.message);
+    if(c==='not_granted' || c==='sampling_disabled' || c==='capability_disabled' || c==='capability_removed' || c==='not_declared') CAP.sample=null;
+    S.gen = SAMPLE_GEN; S.genLive=false;
+    S.genMsg = c==='rate_limited' ? L('Claude is busy for this account right now. Try again in a little while. Showing the example.','Claude مشغول لهذا الحساب الآن. حاول بعد قليل. يُعرض المثال.')
+      : c==='not_granted' ? L('Claude was not allowed on this page. Showing the example.','لم يُسمح لـ Claude في هذه الصفحة. يُعرض المثال.')
+      : c==='cancelled' ? null
+      : L("Claude couldn't write the story this time. Try again, or use the example.",'تعذّر على Claude كتابة القصة هذه المرة. حاول مجددًا أو استخدم المثال.');
+  }
+  openModal(studioSheet, cat);
+}
 async function generate(){
-  const key=$('gKey').value.trim(), cat=S.modal&&S.modal.arg;
+  const cat=S.modal&&S.modal.arg;
+  if(CAP.sample) return generateInViewer(cat);
+  const key=$('gKey').value.trim();
   if(!key){ S.genMsg=L('Add an API key to write a new story live. Showing the example.','أضف مفتاح API لكتابة قصة جديدة مباشرةً. يُعرض المثال.'); openModal(studioSheet,cat); return; }
   store.set('talaqa_key', key);
   const btn=$('btnGen'); btn.disabled=true; btn.innerHTML=`<span class="spin"></span> ${L('Writing…','جارٍ الكتابة…')}`;
@@ -1256,7 +1395,10 @@ function notesSheet(){
    <p>${L('Talaqa is an independent concept prototype for discussion. It is not affiliated with or endorsed by any company. Stories are original and class data is simulated.','«طلاقة» نموذج أولي مستقل للنقاش، وليس تابعًا لأي شركة ولا معتمدًا منها. القصص أصلية وبيانات الصف محاكاة.')}</p>
    <h4>${L('Honest limits','حدود بصراحة')}</h4><ul>
     <li>${L("Live reading uses the browser's speech recogniser (Chrome or Edge, online). It is tuned for adults and may quietly 'correct' dialect sounds. Production needs a speech model trained on children reading Arabic.",'تستخدم القراءة المباشرة مُعرِّف الكلام في المتصفح (Chrome أو Edge مع الإنترنت). وهو مضبوط على البالغين وقد «يصحّح» أصوات اللهجة دون إشعار. النسخة الإنتاجية تحتاج إلى نموذج مدرّب على أطفال يقرؤون العربية.')}</li>
-    <li>${L("The demo reader's voice is the device's own Arabic voice, so it sounds different on each device.",'صوت القارئة التجريبية هو الصوت العربي في الجهاز نفسه، لذلك يختلف من جهاز لآخر.')}</li>
+    <li>${L("Inside Claude, Hala and \"Listen first\" use Claude's voice, and \"Read it myself\" uses Claude's dictation. Opened on its own, the page uses the device's Arabic voice and the browser's speech recogniser.",'داخل Claude، تستخدم هالة و«استمع أولًا» صوت Claude، ويستخدم «سأقرأ بنفسي» إملاء Claude. وعند فتح الصفحة وحدها تُستخدم الأصوات العربية في الجهاز ومُعرِّف الكلام في المتصفح.')}</li>
+    <li>${L('Classrooms are noisy. The pilot uses headsets and a quiet reading corner, with reading at home as a second option.','الصفوف صاخبة، لذا تستخدم التجربة سماعات رأس وركن قراءة هادئًا، مع القراءة في البيت خيارًا ثانيًا.')}</li>
+    <li>${L("Children's voices are sensitive data: recordings only with parents' consent, stored in the region, deletable at any time.",'أصوات الأطفال بيانات حساسة: لا تسجيل إلا بموافقة الأهل، ويُحفظ داخل المنطقة، ويمكن حذفه في أي وقت.')}</li>
+    <li>${L('Teachers can overrule any mark. Each correction is evidence for improving the model.','يمكن للمعلّم إلغاء أي علامة، وكل تصحيح دليل يُحسّن النموذج.')}</li>
     <li>${L("Speech-to-text can't check short vowels or case endings yet. That needs phoneme-level scoring.",'لا يستطيع تحويل الكلام إلى نص فحص الحركات القصيرة والإعراب بعد، فذلك يحتاج إلى تقييم على مستوى الأصوات.')}</li>
     <li>${L('Benchmarks are placeholders until calibrated on real Arabic reading data.','المعايير مؤقتة حتى تُعايَر على بيانات قراءة عربية حقيقية.')}</li></ul>`;
 }
@@ -1303,17 +1445,21 @@ const ACT = {
   open:()=>{ S.notice=null; setScreen('read'); },
   home:()=>{ if(session) stopSession(true); setScreen('home'); },
   sim:()=>runSim(),
-  stop:()=>stopSession(false),
+  listen:()=>listenFirst(),
+  stop:()=>{ if(session && session.dict) finishDictation(); else stopSession(false); },
   mic:()=>runLive(),
   harakat:a=>{ S.harakat=!S.harakat; a.setAttribute('aria-pressed',S.harakat); const p=$('passage'); if(!p) return; p.classList.add('fade'); setTimeout(()=>{ renderWords(S.lastStates); p.classList.remove('fade'); },180); },
-  sound:a=>{ S.sound=!S.sound; a.setAttribute('aria-pressed',S.sound); if(!S.sound && 'speechSynthesis' in window) speechSynthesis.cancel(); },
+  sound:a=>{ S.sound=!S.sound; a.setAttribute('aria-pressed',S.sound); if(!S.sound){ if('speechSynthesis' in window) speechSynthesis.cancel(); if(CAP.tts) try{ CAP.tts.stop(); }catch(e){} } },
   word:(a,e)=>{ if(session) return; const t=tokens[+a.dataset.k]; if(!t) return; a.classList.remove('said'); void a.offsetWidth; a.classList.add('said'); speakWord(t.disp.replace(PUNCT,'')); },
   sayw:a=>speakWord(a.dataset.w),
   openStu:a=>{ S.drawer=+a.dataset.id; renderDrawer(); },
   closeDrawer:()=>{ S.drawer=null; renderDrawer(); },
   approve:a=>{ S.approved[+a.dataset.id]=true; renderDrawer(); renderTeacher(); toast(L('Level change approved','تمت الموافقة على تغيير المستوى')); },
   studio:a=>{ S.genMsg=null; openModal(studioSheet, a.dataset.cat); },
-  assign:a=>{ S.assigned[a.dataset.cat]=true; closeModal(); renderTeacher(); toast(L('Practice story sent to the group','أُرسلت قصة التدريب إلى المجموعة')); },
+  overrule:a=>{ const s=students[S.drawer], R=s&&s.read; if(!R) return; const i=+a.dataset.i; R.over=R.over||{}; R.over[i]=!R.over[i];
+    const n=Object.values(R.over).filter(Boolean).length, cor=R.r.correct+n; s.acc=Math.round(cor/R.r.reached*100); s.now=Math.round(cor/(R.seconds/60)); s.hist[s.hist.length-1]=s.now;
+    const sc=$('drawer').scrollTop; renderTeacher(); renderDrawer(); $('drawer').scrollTop=sc; },
+  assign:a=>{ S.assigned[a.dataset.cat]=true; closeModal(); renderTeacher(); toast(L("Sent to an Arabic editor to check the harakat. It reaches the group once approved.",'أُرسلت إلى محرّر لغة عربية لمراجعة الحركات، وتصل إلى المجموعة بعد اعتمادها.')); },
   useGen:()=>{ const g=S.gen; const p={id:'G'+Date.now(), cover:g.cover||'beach', level:g.level, band:'Practice story', bandAr:'قصة تدريب', title:g.title, bench:Math.round(20+g.level*5), pace:45, text:g.passage, sim:{}};
                PASSAGES.push(p); closeModal(); S.drawer=null; renderDrawer(); loadBook(p); S.screen='read'; showView('student'); },
   generate:()=>generate(),
