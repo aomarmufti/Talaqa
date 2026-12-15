@@ -4,6 +4,7 @@
 //   node scripts/hala-voice.ts create <generated_voice_id>   keep the preview you liked as Hala's voice
 //   node scripts/hala-voice.ts use <name or voice_id>    or use a voice designed on elevenlabs.io
 //   node scripts/hala-voice.ts render [--force]          record the stories → public/voice/hala/
+//   node scripts/hala-voice.ts buddy salma [--force]     Salma's quiz lines in Hala's voice → public/voices/salma/
 //
 // Needs ELEVENLABS_API_KEY with the Text to Speech and Voices permissions, plus Voice Generation
 // for design and create (which also need a paid plan; on the free plan, design Hala on the
@@ -40,6 +41,17 @@ const PREVIEW_TEXT = DEMO_BOOKS[1].body;
 // stability, no style and one fixed seed keep her sounding the same in every recording.
 const VOICE_SETTINGS = { stability: 0.8, similarity_boost: 0.85, style: 0, use_speaker_boost: true, speed: 0.88 };
 const SEED = 4242;
+
+async function audioOf(path: string, body: unknown): Promise<Buffer> {
+  const key = process.env.ELEVENLABS_API_KEY;
+  const r = await fetch(API + path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...(key ? { "xi-api-key": key } : {}) },
+    body: JSON.stringify(body),
+  });
+  if (!r.ok) throw new Error(`ElevenLabs ${r.status} on ${path}: ${await r.text()}`);
+  return Buffer.from(await r.arrayBuffer());
+}
 
 async function api<T>(path: string, body?: unknown): Promise<T> {
   const key = process.env.ELEVENLABS_API_KEY;
@@ -150,10 +162,38 @@ async function render(force: boolean): Promise<void> {
   console.log(`${made} recorded, ${items.length} in all.`);
 }
 
+/**
+ * Records a girl buddy's quiz lines (her hello, the questions, answers, evidence sentences, praise) in
+ * Hala's voice, one file per line as public/voices/README.md asks, until a voice actor's recordings
+ * replace them. Story phrases and single words are left out: Hala's story recordings already say those.
+ */
+async function buddy(id: string, force: boolean): Promise<void> {
+  const m = readManifest();
+  if (!m?.voice.id) throw new Error("No voice yet: run use Hala first.");
+  const lines = JSON.parse(readFileSync(join(root, "public/voices/lines.json"), "utf8")) as Record<string, string>;
+  const dir = join(root, "public/voices", id);
+  mkdirSync(dir, { recursive: true });
+  const mf = join(dir, "manifest.json");
+  const old = (() => { try { return JSON.parse(readFileSync(mf, "utf8")) as Record<string, { text: string }>; } catch { return {}; } })();
+  const want = Object.keys(lines).filter((k) => k === `hi-${id}` || /-q\d+(-o\d+|-ev)?$/.test(k) || /^(praise|retry|end)\b/.test(k));
+  let made = 0, chars = 0;
+  for (const k of want) {
+    if (!force && old[k]?.text === lines[k]) continue;
+    const audio = await audioOf(`/v1/text-to-speech/${m.voice.id}?output_format=mp3_44100_64`, {
+      text: lines[k], model_id: m.voice.model, voice_settings: VOICE_SETTINGS, seed: SEED,
+    });
+    writeFileSync(join(dir, `${k}.mp3`), audio);
+    made++;
+    chars += lines[k].length;
+  }
+  console.log(`${made} recorded (${chars} characters), ${want.length} lines in all. Now: node tools/voice-lines.mjs --manifest ${id}`);
+}
+
 const [cmd, arg] = process.argv.slice(2);
-const run = cmd === "design" ? design() : cmd === "create" && arg ? create(arg) : cmd === "use" && arg ? use(arg) : cmd === "render" ? render(arg === "--force") : null;
+const run = cmd === "design" ? design() : cmd === "create" && arg ? create(arg) : cmd === "use" && arg ? use(arg) : cmd === "render" ? render(arg === "--force") :
+  cmd === "buddy" && arg ? buddy(arg, process.argv[4] === "--force") : null;
 if (!run) {
-  console.log(readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").slice(0, 6).join("\n"));
+  console.log(readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").slice(0, 7).join("\n"));
   process.exit(1);
 }
 run.catch((e: Error) => { console.error(e.message); process.exit(1); });
