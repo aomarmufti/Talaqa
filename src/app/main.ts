@@ -20,7 +20,7 @@ const host = () => $("view")!;
 /* ---------------- chrome ---------------- */
 async function renderChrome(): Promise<void> {
   document.title = L("Talaqa", "طلاقة");
-  $("tagline")!.textContent = L("Arabic reading coach", "مدرّب القراءة بالعربية");
+  $("tagline")!.textContent = L("Arabic reading buddy", "رفيقة القراءة بالعربية");
   $("btnLang")!.innerHTML = getLang() === "ar" ? "English" : '<span lang="ar">العربية</span>';
   const signedIn = !!(await currentSession());
   const nav = $("nav")!, topr = $("topr")!;

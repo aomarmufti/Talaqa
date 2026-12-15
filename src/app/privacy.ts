@@ -7,13 +7,13 @@ export function privacyHtml(): string {
     <h2>${L("What Talaqa stores", "ما تحفظه «طلاقة»")}</h2><ul>
       ${li("For teachers: name, email and password (handled by Supabase Auth).", "للمعلّمين: الاسم والبريد الإلكتروني وكلمة المرور (تديرها Supabase Auth).")}
       ${li("For children: a first name in English and Arabic, a 4-digit PIN, a reading level and home dialect. No email, no photo, no date of birth.", "للأطفال: الاسم الأول بالإنجليزية والعربية، ورقم سري من 4 أرقام، ومستوى القراءة ولهجة البيت. لا بريد إلكتروني ولا صورة ولا تاريخ ميلاد.")}
-      ${li("For each read: the words the speech recogniser heard (text), the time taken, and the scores. Talaqa does not record or store audio.", "لكل قراءة: الكلمات التي سمعها مُعرِّف الكلام (نصًا)، والوقت المستغرق، والنتائج. لا تسجّل «طلاقة» الصوت ولا تحفظه.")}
+      ${li("For each read: the words Talaqa heard (as text), the time taken, and the scores. Talaqa does not record or store audio.", "لكل قراءة: الكلمات التي سمعتها «طلاقة» (نصًا)، والوقت المستغرق، والنتائج. لا تسجّل «طلاقة» الصوت ولا تحفظه.")}
     </ul>
     <h2>${L("Where it goes", "أين تذهب البيانات")}</h2><ul>
       ${li("Data is stored in a Supabase Postgres database in the EU (Frankfurt). Each teacher can see only their own classes.", "تُحفظ البيانات في قاعدة بيانات Supabase Postgres في الاتحاد الأوروبي (فرانكفورت). لا يرى كل معلّم إلا صفوفه.")}
       ${li("While a child reads, the sound from the microphone is streamed to ElevenLabs' speech-to-text service, which sends back the words it hears. Talaqa keeps only those words. ElevenLabs may keep the audio and text under its own retention policy unless the school's ElevenLabs plan has zero retention, so schools should check this is acceptable under their policy before children read.", "أثناء قراءة الطفل، يُبَثّ صوت الميكروفون إلى خدمة تحويل الكلام إلى نص لدى ElevenLabs، فتعيد الكلمات التي تسمعها. لا تحفظ «طلاقة» إلا هذه الكلمات. قد تحتفظ ElevenLabs بالصوت والنص وفق سياستها ما لم تكن خطة المدرسة لديها بلا احتفاظ، لذا على المدارس التحقّق من أن ذلك مقبول وفق سياستها قبل أن يقرأ الأطفال.")}
       ${li("If that service isn't available, Talaqa listens with its own speech model on the device, and the audio stays there. Where that can't run either, the browser's recogniser is used: Chrome and Edge send the audio to Google or Microsoft, Safari to Apple.", "إذا لم تكن هذه الخدمة متاحة، تستمع «طلاقة» بنموذج كلام خاص بها على الجهاز، فيبقى الصوت عليه. وإن تعذّر ذلك أيضًا، يُستخدم مُعرِّف الكلام في المتصفح: يُرسل Chrome وEdge الصوت إلى Google أو Microsoft، ويُرسله Safari إلى Apple.")}
-      ${li("Practice stories are written by Claude (Anthropic). Only the level, topic, focus sound and dialect are sent, never children's names or reads.", "يكتب Claude (Anthropic) قصص التدريب. يُرسل المستوى والموضوع والصوت المستهدف واللهجة فقط، ولا تُرسل أسماء الأطفال أو قراءاتهم أبدًا.")}
+      ${li("Teachers write their own stories in Talaqa. Claude (Anthropic) is optional: if a teacher asks it to polish a story or draft one, Talaqa sends the level, focus sound and dialect, plus the topic or the teacher's draft. Children's names and reads are never sent.", "يكتب المعلّمون قصصهم داخل «طلاقة». وClaude (Anthropic) اختياري: إن طلب المعلّم منه تنقيح قصة أو صياغتها، تُرسل «طلاقة» المستوى والصوت المستهدف واللهجة، مع الموضوع أو مسودة المعلّم. ولا تُرسل أسماء الأطفال أو قراءاتهم أبدًا.")}
     </ul>
     <h2>${L("Consent and deletion", "الموافقة والحذف")}</h2><ul>
       ${li("Teachers add only children whose school has parents' consent for reading practice with Talaqa.", "يضيف المعلّمون فقط الأطفال الذين لدى مدرستهم موافقة الأهل على التدرّب على القراءة مع «طلاقة».")}
@@ -25,6 +25,6 @@ export function privacyHtml(): string {
       ${li("Classrooms are noisy: a headset with a microphone and a quiet corner work best.", "الصفوف صاخبة: سماعة رأس بميكروفون وركن هادئ هما الأفضل.")}
       ${li("Teachers can overrule any mark. Overruled marks count as correct everywhere.", "يمكن للمعلّم إلغاء أي علامة، وتُحسب العلامات الملغاة صحيحة في كل مكان.")}
       ${li("Benchmarks are provisional until Arabic reading norms by grade exist.", "المعايير مؤقتة حتى توضع معايير القراءة العربية حسب الصف.")}
-      ${li("Stories written with Claude wait for a person to check the harakat before any child sees them.", "تنتظر القصص التي يكتبها Claude أن يراجع شخصٌ الحركات قبل أن يراها أي طفل.")}
+      ${li("Stories Claude polishes or drafts wait for a person to check the harakat before any child sees them.", "تنتظر القصص التي ينقّحها Claude أو يصوغها أن يراجع شخصٌ الحركات قبل أن يراها أي طفل.")}
     </ul></div></div>`;
 }
