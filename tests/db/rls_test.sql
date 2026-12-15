@@ -115,6 +115,10 @@ do $$ declare ok boolean := false; begin
   begin perform 1 from public.student_sessions; exception when insufficient_privilege then ok := true; end;
   assert ok, 'student_sessions is service-role only';
 end $$;
+do $$ declare ok boolean := false; begin
+  begin perform 1 from public.listen_grants; exception when insufficient_privilege then ok := true; end;
+  assert ok, 'listen_grants is service-role only';
+end $$;
 
 reset role;
 \echo 'All database checks passed.'

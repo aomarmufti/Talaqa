@@ -226,3 +226,15 @@ export const studentApi = {
     callFunction<SubmitResult>("student", { action: "submit", passage_id, transcript, seconds }, { "x-student-token": studentToken.get() ?? "" }),
   logout: () => callFunction<{ ok: boolean }>("student", { action: "logout" }, { "x-student-token": studentToken.get() ?? "" }),
 };
+
+/* ---------------- cloud listener ---------------- */
+/** A single-use pass for the cloud listener. A child reads on their own session; the demo on the teacher's, or none. */
+export async function listenPass(asStudent: boolean): Promise<{ token: string; max_seconds: number }> {
+  let headers: Record<string, string> = {};
+  if (asStudent) headers = { "x-student-token": studentToken.get() ?? "" };
+  else {
+    const s = await currentSession();
+    if (s) headers = { Authorization: `Bearer ${s.access_token}` };
+  }
+  return callFunction("listen", {}, headers);
+}

@@ -38,7 +38,7 @@ function slides(): { tone: string; html: string }[] {
         <div><div class="ic">${I.spark}</div><h4>${L('Grow','تنمو')}</h4><p>${L("Readers see their progress. Teachers get tomorrow's groups, and the right story for each.",'يرى القرّاء تقدّمهم، ويحصل المعلّم على مجموعات الغد والقصة المناسبة لكل منها.')}</p></div>
       </div>
       <a class="cta" href="app/#/demo/play">${L('Watch Hala read','شاهدوا هالة وهي تقرأ')} ${ARW()}</a>
-      <p class="fine">${L("Hala's read in the demo is scripted to show the experience. In class, Talaqa listens with an Arabic speech model that runs on the device.",'قراءة هالة في العرض مُعدّة مسبقًا لعرض التجربة. وفي الصف تُصغي «طلاقة» بنموذج كلام عربي يعمل على الجهاز نفسه.')}</p>`},
+      <p class="fine">${L("Hala's read in the demo is scripted to show the experience. In class, Talaqa listens through a fast Arabic speech-to-text service, with a speech model on the device as a fallback.",'قراءة هالة في العرض مُعدّة مسبقًا لعرض التجربة. وفي الصف تُصغي «طلاقة» عبر خدمة سريعة لتحويل الكلام العربي إلى نص، مع نموذج كلام على الجهاز نفسه احتياطًا.')}</p>`},
    {tone:'night', html:`<div class="cols"><div>
       <h2>${L('One more thing.','وشيء آخر.')}</h2>
       <p class="lead">${L("Write the next story for her, right in Talaqa: built around the two sounds she's missing, with a bridge from the Arabic she speaks at home. Want a hand? Claude can polish your draft, or write a first one from scratch.",'اكتبوا قصتها التالية داخل «طلاقة»: مبنية حول الصوتين اللذين ينقصانها، مع جسر من العربية التي تتحدثها في البيت. تحتاجون إلى مساعدة؟ يمكن لـClaude أن ينقّح مسودتكم، أو يصوغ مسودة أولى من البداية.')}</p>

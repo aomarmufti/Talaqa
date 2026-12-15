@@ -22,7 +22,7 @@ jobs:
       - name: Database and row level security tests
         run: npm run test:db
       - name: Type-check Edge Functions
-        run: npx -y deno@2.9.9 check student/index.ts write-story/index.ts
+        run: npx -y deno@2.9.9 check student/index.ts write-story/index.ts listen/index.ts
         working-directory: supabase/functions
       - name: Build
         run: npx vite build
