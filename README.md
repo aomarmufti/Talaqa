@@ -101,13 +101,12 @@ You need a Supabase project, an Anthropic API key and this GitHub repository.
 
 ### 2. GitHub Pages
 1. **Settings → Pages → Source**: choose **GitHub Actions**.
-2. **Settings → Secrets and variables → Actions → Variables**: add two variables. Both values are
-   safe to publish.
-   - `VITE_SUPABASE_URL`: `https://<project-ref>.supabase.co`
-   - `VITE_SUPABASE_PUBLISHABLE_KEY`: the project's publishable key (`sb_publishable_…`)
+2. The Supabase URL and publishable key live in `.env.production`. Both are safe to publish.
+   To build against a different project, edit that file or set repository variables with the
+   same names (`VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`), which take precedence.
 3. Push to `main`. The site appears at `https://<you>.github.io/Talaqa/`.
 
-Without the two variables, the site still builds: the landing page and the demo work, and the
+Without those two values, the site still builds: the landing page and the demo work, and the
 app shows an "Almost ready" note in place of sign-in.
 
 ## Local development

@@ -70,7 +70,7 @@ export interface ReadScore {
   wcpm: number;
 }
 
-const DIACRITICS = /[ؐ-ًؚ-ٰٟۖ-ۭـ]/g;
+const DIACRITICS = /[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g;
 export const PUNCT = /[«»"“”'‘’.,،؛;:!?؟()[\]\-—…]/g;
 
 export function stripDiacritics(s: string): string {

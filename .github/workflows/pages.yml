@@ -26,12 +26,12 @@ jobs:
       - run: npm ci
       - run: npm test
       - name: Build
-        run: npm run build
-        env:
-          # Set these under Settings → Secrets and variables → Actions → Variables.
-          # Both are public values (the publishable key is meant for browsers).
-          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
-          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+        # The Supabase URL and publishable key come from .env.production. To point a fork at
+        # another project, set repository variables with the same names; they take precedence.
+        run: |
+          [ -n "${{ vars.VITE_SUPABASE_URL }}" ] && export VITE_SUPABASE_URL="${{ vars.VITE_SUPABASE_URL }}"
+          [ -n "${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}" ] && export VITE_SUPABASE_PUBLISHABLE_KEY="${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}"
+          npm run build
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
