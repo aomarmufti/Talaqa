@@ -13,7 +13,7 @@ import { ARW, getLang, L } from "../lib/i18n.ts";
 import { cloudSupported, listenCloud, prefetchPass } from "../lib/cloud.ts";
 import { earsReady, earsSupported, listenOnDevice, loadEars, preloadEars, primeAudio, type EarsListener } from "../lib/ears.ts";
 import {
-  allRecorded, ensureVoice, frameBlocksMic, listen, loadClips, micMessage, micProblem, say, speak, stopSpeaking, voiceOf,
+  allRecorded, canSpeakNow, ensureVoice, frameBlocksMic, listen, loadClips, micMessage, micProblem, say, speak, stopSpeaking, unlockSpeech, voiceOf,
   type Listener, type MicProblem,
 } from "../lib/speech.ts";
 import { $, bidi, esc, reduced, store, toast, wait } from "../lib/util.ts";
@@ -53,6 +53,8 @@ interface Session {
   rec: Listener | EarsListener | null;
   /** Misreads seen in the previous read of the phrase still being spoken (see liveStates). */
   memo: Set<string>;
+  /** The reader's voice is on the line right now (cloud listener only). */
+  voice?: boolean;
   ending?: boolean;
   closing?: boolean;
 }
@@ -122,6 +124,12 @@ export function stopAll(): void {
 /** Starts the scripted demo read straight away (the landing page's "Watch Hala read"). */
 export function autoplayDemo(): void {
   if (!R || R.mode !== "demo") return;
+  // A freshly opened page may not speak until it is tapped: then Hala waits for the play button.
+  if (R.sound && !canSpeakNow()) {
+    R.notice = L("Tap ▶ to hear Hala read.", "اضغط ▶ لتسمع هالة تقرأ.");
+    setScreen("read");
+    return;
+  }
   setScreen("read");
   setTimeout(() => runSim(), 500);
 }
@@ -219,6 +227,17 @@ function renderWords(states: WordState[] | null): void {
   R.lastStates = states;
   const el = $("passage");
   if (el) el.innerHTML = wordsHtml(R.tokens, states, R.harakat, true);
+  showVoice();
+}
+
+/** While the reader's voice is heard, light the word after the last one heard: the word being read now. */
+function showVoice(): void {
+  const ws = document.querySelectorAll("#passage .w");
+  ws.forEach((e) => e.classList.remove("next"));
+  if (!session?.voice) return;
+  let last = -1;
+  ws.forEach((e, k) => { if (e.classList.contains("cur")) last = k; });
+  ws[last + 1]?.classList.add("next");
 }
 
 function loadBook(p: ShelfBook): void {
@@ -458,6 +477,7 @@ async function runCloud(): Promise<void> {
       if (earsSupported()) void runEars();
       else runBrowserLive();
     },
+    (speaking) => { if (session === my) { my.voice = speaking; showVoice(); } },
   );
   if (session !== my) { rec.stop(); return; }
   my.rec = rec;
@@ -798,11 +818,12 @@ export const readerActions: Record<string, (a: HTMLElement) => void> = {
   home: () => { stopSession(true); stopListen(); setScreen("home"); },
   sim: () => {
     if (!R) return;
+    if (R.sound) unlockSpeech(); // in the tap itself, before anything waits
     if (!(R.book as DemoBook).sim) loadBook(DEMO_BOOKS[1]);
     void runSim();
   },
   again: () => { if (!R) return; R.result = null; setScreen("read"); prepareListener(); },
-  listen: () => void listenFirst(),
+  listen: () => { if (!listening) unlockSpeech(); void listenFirst(); },
   stop: () => void finishLive(),
   mic: () => runLive(),
   harakat: (a) => {

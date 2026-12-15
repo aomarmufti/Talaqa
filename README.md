@@ -39,8 +39,9 @@ tools/            voice-lines.mjs writes the recording script from the app's own
 ```
 
 ### How a read is scored and stored
-1. The microphone is streamed to ElevenLabs' realtime speech-to-text (Scribe v3 Live), which sends the
-   words back as they are spoken (`src/lib/cloud.ts`). The browser never holds the ElevenLabs key: the
+1. The microphone is streamed to ElevenLabs' realtime speech-to-text (Scribe v2 Realtime, its fastest), which sends the
+   words back as they are spoken (`src/lib/cloud.ts`). While the child's voice is heard, the next word is
+   underlined at once, before the words come back. The browser never holds the ElevenLabs key: the
    `listen` function hands it a single-use pass for each read, and holds each caller to an hourly number.
    Where that isn't set up or fails, an open Arabic speech model (Moonshine tiny Arabic, about 31 MB)
    listens **on the device** instead (`src/lib/ears.ts`). It is slower, but no audio leaves the device.

@@ -122,12 +122,12 @@ function stopClip(): void {
 export async function speak(text: string, b: Buddy, deviceOnly = false): Promise<boolean> {
   const clip = deviceOnly ? null : clipFor(text, b);
   if (clip) {
-    if (hasTTS) speechSynthesis.cancel();
+    if (hasTTS && (speechSynthesis.speaking || speechSynthesis.pending)) speechSynthesis.cancel();
     return playClip(clip);
   }
-  stopClip();
+  stopSpeaking();
   if (!hasTTS) return false;
-  speechSynthesis.cancel();
+  unlockSpeech(); // before the first await, while a tap still counts
   if (!(await ensureVoice())) {
     // Once is enough: the child can still read every word on the screen.
     if (!warned) toast(noVoiceMsg());
@@ -139,8 +139,28 @@ export async function speak(text: string, b: Buddy, deviceOnly = false): Promise
 
 export function stopSpeaking(): void {
   stopClip();
-  if (hasTTS) speechSynthesis.cancel();
+  // Only when something is queued: in Chrome a speak() right after cancel() can be dropped.
+  if (hasTTS && (speechSynthesis.speaking || speechSynthesis.pending)) speechSynthesis.cancel();
 }
+
+/**
+ * Call at the start of a tap that leads to speech. Browsers only let a page speak after a tap, and
+ * Safari forgets the tap if the page waits (for the voice list, say) before its first speak(), so
+ * this speaks a silent space at once. It also puts iPhone and iPad audio back on the speaker after
+ * the microphone was used.
+ */
+export function unlockSpeech(): void {
+  if (!hasTTS) return;
+  const s = (navigator as unknown as { audioSession?: { type: string } }).audioSession;
+  // Not while the microphone is open (it sets "play-and-record"), or the recording would stop.
+  if (s && s.type !== "play-and-record") try { s.type = "playback"; } catch { /* older Safari */ }
+  const u = new SpeechSynthesisUtterance(" ");
+  u.volume = 0;
+  speechSynthesis.speak(u);
+}
+
+/** True once the person has tapped or typed on this page: before that, speech is muted by the browser. */
+export const canSpeakNow = (): boolean => (navigator as unknown as { userActivation?: { hasBeenActive: boolean } }).userActivation?.hasBeenActive ?? true;
 
 export const noVoiceMsg = () =>
   L("No Arabic voice on this device. Try Microsoft Edge, or a Mac or iPad.", "لا يوجد صوت عربي على هذا الجهاز. جرّب Microsoft Edge أو جهاز Mac أو iPad.");
