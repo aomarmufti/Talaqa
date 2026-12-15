@@ -54,6 +54,19 @@ legacy/           the original single-file prototype, kept for reference
 You need a Supabase project, an Anthropic API key and this GitHub repository.
 
 ### 1. Supabase
+
+**Quickest: let GitHub Actions do it.** This works with a project in any Supabase account.
+1. Create a project in the Supabase dashboard, preferably in an EU region. Note the database password.
+2. In this repo, open **Settings → Secrets and variables → Actions** and add:
+   - the variable `SUPABASE_PROJECT_REF` (the `<ref>` in `https://<ref>.supabase.co`);
+   - the secret `SUPABASE_ACCESS_TOKEN`, from supabase.com → Account → Access tokens;
+   - the secret `SUPABASE_DB_PASSWORD`;
+   - the secret `ANTHROPIC_API_KEY`, for **Write with Claude**.
+3. Run **Actions → Deploy Supabase backend → Run workflow**. It also runs by itself when
+   `supabase/` changes on `main`. It applies the migrations, deploys both functions, sets the
+   Anthropic key and sets the auth Site URL to the GitHub Pages app.
+
+**Or do it by hand:**
 1. Create a project, preferably in an EU region.
 2. Apply the migrations, in either of these ways:
    - paste each file from `supabase/migrations/` into the SQL editor, in name order; or
