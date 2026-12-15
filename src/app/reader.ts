@@ -1,27 +1,44 @@
-// The child's reading app: a shelf, the reading screen, and the celebration with sounds to polish.
-// Two modes: "student" reads with the microphone and saves to the teacher; "demo" adds a scripted
+// The child's reading app: a shelf, the reading screen, the celebration with sounds to polish,
+// and questions about the story read by the child's reading buddy. Two modes: "student" reads with the microphone and saves to the teacher; "demo" adds a scripted
 // demo reader (Hala) and saves nothing.
 import {
   align, PUNCT, readOutcome, scoreOps, stripDiacritics, tokenizePassage, tokenizeTranscript,
   type ErrorCategory, type ReadError, type ReadScore, type Token,
 } from "../../supabase/functions/_shared/scoring.ts";
+import { checkAnswers, evSentence, quizRight, type Tried } from "../../supabase/functions/_shared/quiz.ts";
 import { ApiError, studentApi, type ShelfBook, type StudentHome } from "../lib/api.ts";
+import { BUDDIES, buddyById, buddyName, phrasesOf, PRAISE, QUIZ_END, RETRY, type Buddy } from "../lib/buddies.ts";
 import { cover, I, PAIRS, SYM } from "../lib/content.ts";
 import { ARW, getLang, L } from "../lib/i18n.ts";
 import { earsReady, earsSupported, listenOnDevice, loadEars, preloadEars, primeAudio, type EarsListener } from "../lib/ears.ts";
-import { ensureVoice, frameBlocksMic, listen, micMessage, micProblem, noVoiceMsg, say, speakWord, stopSpeaking, type Listener, type MicProblem } from "../lib/speech.ts";
-import { $, bidi, esc, reduced, toast, wait } from "../lib/util.ts";
+import {
+  allRecorded, ensureVoice, frameBlocksMic, listen, loadClips, micMessage, micProblem, say, speak, stopSpeaking, voiceOf,
+  type Listener, type MicProblem,
+} from "../lib/speech.ts";
+import { $, bidi, esc, reduced, store, toast, wait } from "../lib/util.ts";
 import { DEMO_BOOKS, DEMO_KID, type DemoBook } from "./demo-data.ts";
 import { fmtTime, liveStates, wordsHtml, type WordState } from "./words.ts";
 import { closeModal, openModal } from "./ui.ts";
 
-type Screen = "home" | "read" | "result";
+type Screen = "home" | "read" | "result" | "quiz";
+type SaveState = "demo" | "saving" | "sent" | "failed";
 interface Result {
   score: ReadScore;
   prev: number | null;
   book: ShelfBook;
-  save: "demo" | "saving" | "sent" | "failed";
+  save: SaveState;
   transcript: string;
+  /** The stored read, once saved. */
+  readId?: string;
+  quiz?: QuizRun;
+}
+/** The questions after a read. Each question gets two tries; only the first counts. */
+interface QuizRun {
+  i: number;
+  tried: Tried[];
+  done: boolean;
+  /** Answers are sent to the teacher once, the first time through. */
+  save: SaveState | "none";
 }
 interface Session {
   mode: "sim" | "live";
@@ -53,6 +70,9 @@ interface ReaderState {
   notice: string | null;
   lastStates: WordState[] | null;
   result: Result | null;
+  buddy: Buddy;
+  /** Answers from an earlier time through, per read: a second go is practice. */
+  sentQuiz: Set<Result>;
   onSignOut?: () => void;
 }
 
@@ -67,8 +87,9 @@ export function mountDemo(el: HTMLElement): void {
   R = {
     mode: "demo", kid: DEMO_KID, stats: { streak: 5, stars: 34 }, className: "",
     shelf: DEMO_BOOKS, book: null, tokens: [], screen: "home", harakat: true, sound: true,
-    notice: null, lastStates: null, result: null,
+    notice: null, lastStates: null, result: null, buddy: savedBuddy(), sentQuiz: new Set(),
   };
+  void loadClips();
   loadBook(DEMO_BOOKS[1]);
   render();
 }
@@ -79,8 +100,9 @@ export function mountStudent(el: HTMLElement, home: StudentHome, onSignOut: () =
   R = {
     mode: "student", kid: home.student, stats: home.stats, className: home.class.name,
     shelf: home.shelf, book: null, tokens: [], screen: "home", harakat: true, sound: true,
-    notice: null, lastStates: null, result: null, onSignOut,
+    notice: null, lastStates: null, result: null, buddy: savedBuddy(), sentQuiz: new Set(), onSignOut,
   };
+  void loadClips();
   if (home.shelf[0]) loadBook(home.shelf[0]);
   render();
 }
@@ -103,6 +125,9 @@ export function autoplayDemo(): void {
   setTimeout(() => runSim(), 500);
 }
 
+const BUDDY_KEY = "talaqa_buddy";
+const savedBuddy = () => buddyById(store.get(BUDDY_KEY));
+
 /* ---------------- rendering ---------------- */
 const GLYPHS = "ط ل ا ق ة ق ر أ ع ب".split(" ");
 const kidName = () => (R ? L(R.kid.name, R.kid.name_ar || R.kid.name) : "");
@@ -120,6 +145,7 @@ function screenHtml(): string {
   if (!R) return "";
   if (R.screen === "read" && R.book) return readHtml();
   if (R.screen === "result" && R.result) return resultHtml();
+  if (R.screen === "quiz" && R.result?.quiz) return quizHtml();
   return homeHtml();
 }
 
@@ -156,6 +182,8 @@ function homeHtml(): string {
       <div class="meta">${L(`${words} words · about ${mins} minute${mins > 1 ? "s" : ""}`, `${words} كلمة · نحو ${mins} دقيقة`)}</div>
       <button class="go" data-act="open">${I.play.replace(/34/g, "22")} ${L("Read to Talaqa", "اقرأ لـ«طلاقة»")}</button></div></div>`
       : `<div class="notice">${L("Your teacher hasn't added any books yet.", "لم تُضف معلّمتك أي كتب بعد.")}</div>`}
+    <div class="shelf-h"><h4>${L("My reading buddy", "رفيقي في القراءة")}</h4><span>${L("Who reads to you and asks the questions", "من يقرأ لك ويسألك الأسئلة")}</span></div>
+    <div class="buddies">${BUDDIES.map((x) => `<button class="bud" data-act="buddy" data-id="${x.id}" aria-pressed="${x.id === r.buddy.id}" style="color:${x.col}">${budAva(x)}<div><b>${esc(buddyName(x, getLang() === "ar"))}</b><span>${esc(L(x.roleEn, x.roleAr))}</span></div></button>`).join("")}</div>
     <div class="shelf-h"><h4>${L("My shelf", "رفّي")}</h4><span>${L("Tap a book to switch", "اضغط على كتاب لتغييره")}</span></div>
     <div class="shelf">${shelf}</div>`;
 }
@@ -170,7 +198,7 @@ function readHtml(): string {
     : demo ? L("A demo reader, with a few typical slips", "قارئة تجريبية، مع أخطاء شائعة") : L("Tap, then read the story aloud", "اضغط، ثم اقرأ القصة بصوت عالٍ");
   const orbAct = act ? "stop" : demo ? "sim" : "mic";
   return `<div class="rtop"><button class="iconbtn back" data-act="home" aria-label="${L("Back", "رجوع")}">${I.back}</button><span class="rtitle" lang="ar">${esc(b.title)}</span>
-      <div class="toggles"><button class="tg lf" data-act="listen" ${act ? 'disabled style="opacity:.4"' : ""}>${I.speaker} ${L("Listen first", "استمع أولًا")}</button>
+      <div class="toggles"><button class="tg lf" data-act="listen" ${act ? 'disabled style="opacity:.4"' : ""}>${budAva(r.buddy, true)} ${L(`Listen to ${esc(r.buddy.en)} first`, `استمع إلى ${esc(buddyName(r.buddy, true))} أولًا`)}</button>
       <button class="tg" data-act="harakat" aria-pressed="${r.harakat}">${L("Harakat", "الحركات")}<i></i></button>
       ${demo ? `<button class="tg" data-act="sound" aria-pressed="${r.sound}">${L("Sound", "الصوت")}<i></i></button>` : ""}</div></div>
     <div class="page" id="passage" lang="ar"></div>
@@ -204,13 +232,6 @@ function loadBook(p: ShelfBook): void {
 
 /* ---------------- listen first: a model reading, phrase by phrase ---------------- */
 let listenRun = 0, listening = false;
-function phrasesOf(toks: Token[]): number[][] {
-  const out: number[][] = [];
-  let cur: number[] = [];
-  toks.forEach((t, k) => { cur.push(k); if (/[.!?؟،؛:»]$/.test(t.disp) || cur.length >= 6) { out.push(cur); cur = []; } });
-  if (cur.length) out.push(cur);
-  return out;
-}
 function stopListen(): void {
   if (!listening) return;
   listenRun++;
@@ -225,12 +246,16 @@ async function listenFirst(): Promise<void> {
   const run = ++listenRun;
   listening = true;
   document.querySelector(".tg.lf")?.classList.add("on");
-  const ph = phrasesOf(R.tokens);
+  const ph = phrasesOf(R.tokens), b = R.buddy;
+  const texts = ph.map((p) => p.map((k) => R!.tokens[k].disp).join(" "));
   const mark = (i: number) => document.querySelectorAll("#passage .w").forEach((e, k) => e.classList.toggle("cur", !!ph[i] && ph[i].includes(k)));
-  if (await ensureVoice()) {
-    stopSpeaking();
-    for (let i = 0; i < ph.length && run === listenRun && R; i++) { mark(i); await say(ph[i].map((k) => R!.tokens[k].disp).join(" "), { pitch: 1, rate: 0.8 }); }
-  } else toast(noVoiceMsg());
+  // Recordings only when the whole story has them, so the voice doesn't change halfway.
+  const deviceOnly = !allRecorded(texts, b);
+  stopSpeaking();
+  for (let i = 0; i < ph.length && run === listenRun && R; i++) {
+    mark(i);
+    if (!(await speak(texts[i], b, deviceOnly))) break;
+  }
   if (run === listenRun) stopListen();
 }
 
@@ -295,22 +320,31 @@ function stopSession(silent: boolean): void {
 
 async function saveRead(res: Result): Promise<void> {
   res.save = "saving";
+  if (res.quiz?.done && res.quiz.save === "failed") res.quiz.save = "saving";
   updateSaveStatus();
   try {
     const out = await studentApi.submit(res.book.id, res.transcript, res.score.seconds);
     res.score = out.read;
+    res.readId = out.read.id;
     res.prev = out.prev_wcpm;
     res.save = "sent";
+    // Answered the questions while the read was still being sent.
+    if (res.quiz?.done && res.quiz.save === "saving") void saveAnswers(res);
     if (R) {
       R.stats.stars += starsOf(res);
       const b = R.shelf.find((x) => x.id === res.book.id);
       if (b) b.done = true;
     }
-    if (R?.result === res) setScreen("result");
+    // Refresh whichever screen of this read the child is on.
+    if (R?.result === res && R.screen === "result") setScreen("result");
+    else if (R?.result === res && R.screen === "quiz") quizRedraw();
   } catch (e) {
     res.save = "failed";
+    // Answers wait for the read: both are sent again from either retry button.
+    if (res.quiz?.done && res.quiz.save === "saving") res.quiz.save = "failed";
     if (e instanceof ApiError && e.status === 401) toast(L("Please sign in again.", "يرجى تسجيل الدخول مجددًا."));
     updateSaveStatus();
+    if (R?.result === res && R.screen === "quiz") quizRedraw();
   }
 }
 
@@ -362,7 +396,7 @@ async function runSim(): Promise<void> {
     for (let k = 0; k < evts.length; k++) {
       if (session !== my) return;
       show(k);
-      await say(evts[k].s);
+      await say(evts[k].s, voiceOf("reader"));
       if (session !== my) return;
       await wait(k + 1 < evts.length ? Math.min(950, Math.max(40, (evts[k + 1].t - evts[k].t - 0.6) * 420)) : 0);
     }
@@ -546,6 +580,7 @@ function resultHtml(): string {
         <div><b>${delta != null ? (delta >= 0 ? "+" : "") + delta : "–"}</b><span>${L("words a minute vs last time", "كلمة في الدقيقة مقارنة بالمرة السابقة")}</span></div></div>
     </div>
     <div class="polish">
+      ${quizInvite(res)}
       <h4>${cards ? L("Sounds to polish", "أصوات لنُتقنها") : L("A perfect read!", "قراءة مثالية!")}</h4>
       <p>${cards ? L("Tap to hear each one. The green one is how the story says it.", "اضغط لتسمع كل واحدة. الخضراء هي كما في القصة.") : L("Not a single slip. Ready for the next book.", "ولا خطأ واحد. أنت جاهز للكتاب التالي.")}</p>
       ${cards}
@@ -574,6 +609,153 @@ function celebrate(): void {
   if (!c) return;
   c.innerHTML = Array.from({ length: 34 }, (_, i) => `<span style="left:${(i * 29) % 100}%;color:${cols[i % cols.length]};animation-duration:${2.2 + (i % 7) * 0.35}s;animation-delay:${(i % 9) * 0.12}s;font-size:${18 + (i % 4) * 7}px">${glyph[i % glyph.length]}</span>`).join("");
   setTimeout(() => { if (c) c.innerHTML = ""; }, 6000);
+}
+
+/* ---------------- questions: did the child understand the story? ---------------- */
+const AB = ["أ", "ب", "ج", "د"];
+const hk = (t: string) => (R?.harakat ? t : stripDiacritics(t));
+const budAva = (b: Buddy, sm = false) =>
+  `<span class="bava${sm ? " sm" : ""}" style="background:${b.col}" lang="ar" aria-hidden="true">${esc([...buddyName(b, true).replace("المعلمة ", "")][0] ?? "")}</span>`;
+const solved = (a: number, t: Tried) => t.includes(a) || t.length >= 2;
+const firstRight = (res: Result) => (res.quiz ? quizRight(res.book.quiz, res.quiz.tried) : 0);
+/** Speaks in the buddy's voice when sound is on (the demo has a Sound switch). */
+const buddySays = (text: string) => { if (R?.sound) void speak(text, R.buddy); };
+
+function quizInvite(res: Result): string {
+  const qs = res.book.quiz;
+  if (!qs?.length) return "";
+  const nm = esc(L(R!.buddy.en, buddyName(R!.buddy, true)));
+  if (res.quiz?.done) {
+    return `<div class="qinvite done"><span class="qi">${I.check}</span><div><b>${L(`You understood the story: ${firstRight(res)} of ${qs.length}`, `فهمت القصة: ${firstRight(res)} من ${qs.length}`)}</b><span>${L("Right on the first try.", "إجابات صحيحة من المحاولة الأولى.")}</span></div>
+      <button class="go sm ghost" data-act="quiz">${L("Try again", "حاول مجددًا")}</button></div>`;
+  }
+  return `<div class="qinvite"><span class="qi" lang="ar">؟</span><div><b>${L("Did you understand the story?", "هل فهمت القصة؟")}</b><span>${L(`${nm} has ${qs.length} questions for you.`, `لدى ${nm} ${qs.length} أسئلة لك.`)}</span></div>
+    <button class="go sm" data-act="quiz">${L("Answer", "أجب")} ${ARW()}</button></div>`;
+}
+
+function evidenceHtml(body: string, ev: string): string {
+  const s = evSentence(body, ev), i = s.indexOf(ev);
+  return i < 0 ? esc(hk(s)) : `${esc(hk(s.slice(0, i)))}<mark>${esc(hk(ev))}</mark>${esc(hk(s.slice(i + ev.length)))}`;
+}
+
+function quizSaveHtml(q: QuizRun): string {
+  if (q.save === "sent") return `<p class="qsent">${I.check} ${L("Your answers were sent to your teacher.", "أُرسلت إجاباتك إلى معلّمتك.")}</p>`;
+  if (q.save === "saving") return `<p class="qsent">${L("Sending your answers…", "جارٍ إرسال إجاباتك…")}</p>`;
+  if (q.save === "failed") return `<button class="pill qsent" data-act="qretry" style="background:var(--rose-soft);color:#A3172B">${L("Answers not sent. Tap to try again", "لم تُرسل الإجابات. اضغط للمحاولة مجددًا")}</button>`;
+  return "";
+}
+
+function quizHtml(): string {
+  const r = R!, res = r.result!, Q = res.quiz!, qs = res.book.quiz, b = r.buddy;
+  const dots = qs.map((q, k) => `<i class="${solved(q.a, Q.tried[k]) ? (Q.tried[k][0] === q.a ? "ok" : "no") : k === Q.i && !Q.done ? "on" : ""}"></i>`).join("");
+  const top = `<div class="rtop"><button class="iconbtn back" data-act="qback" aria-label="${L("Back", "رجوع")}">${I.back}</button><span class="rtitle" lang="ar">${esc(res.book.title)}</span><div class="qdots" aria-hidden="true">${dots}</div></div>`;
+  if (Q.done) {
+    const n = firstRight(res), all = n === qs.length;
+    return `${top}<div class="quiz"><div class="qcard qsum">
+      <div class="stars">${qs.map((q, k) => `<span>${I.bigstar.replace("<svg", `<svg class="${Q.tried[k][0] === q.a ? "on" : ""}"`)}</span>`).join("")}</div>
+      <div class="big">${n}/${qs.length}</div>
+      <h3>${all ? L("You understood every part!", "فهمت كل شيء!") : n ? L("Good thinking! Every answer is in the story.", "تفكير جميل! كل إجابة موجودة في القصة.") : L("Let's read it once more, then try again.", "لنقرأ القصة مرة أخرى، ثم نحاول من جديد.")}</h3>
+      <ul>${qs.map((q, k) => { const ok = Q.tried[k][0] === q.a; return `<li><i style="background:${ok ? "var(--mint)" : "var(--warn)"}">${ok ? "✓" : "↻"}</i><span lang="ar">${esc(hk(q.q))}</span></li>`; }).join("")}</ul>
+      ${quizSaveHtml(Q)}
+      <div class="resbtns"><button class="go" data-act="qback">${L("Back to my results", "العودة إلى نتيجتي")}</button>
+        ${all ? "" : `<button class="go ghost" data-act="qreread">${L("Read the story again", "اقرأ القصة مجددًا")}</button>`}</div></div></div>`;
+  }
+  const q = qs[Q.i], t = Q.tried[Q.i], done = solved(q.a, t), last = t[t.length - 1];
+  const opts = q.o.map((o, k) => {
+    const cls = k === q.a && done ? "right" : t.includes(k) ? `wrong dim${k === last ? " now" : ""}` : done ? "dim" : "";
+    return `<div class="opt ${cls}"><button class="pick" data-act="qpick" data-o="${k}" ${done || t.includes(k) ? "disabled" : ""}><span class="ab">${AB[k]}</span><span lang="ar">${esc(hk(o))}</span></button>
+      <button class="sbtn" data-act="sayw" data-w="${esc(o)}" aria-label="${L("Hear this answer", "استمع إلى هذه الإجابة")}">${I.speaker}</button></div>`;
+  }).join("");
+  const fb = done
+    ? `<div class="qfb ${t[0] === q.a ? "ok" : "no"}"><b>${t[0] === q.a ? L("Yes! That's right.", "نعم! إجابة صحيحة.") : L("Here it is in the story.", "ها هي في القصة.")}</b>
+        ${q.ev ? `<span class="lbl">${L("The story says:", "تقول القصة:")}</span>
+        <div class="ev"><button class="sbtn" data-act="qev" aria-label="${L("Hear the sentence", "استمع إلى الجملة")}">${I.speaker}</button><span lang="ar">${evidenceHtml(res.book.body, q.ev)}</span></div>` : ""}</div>
+       <div class="qfoot"><button class="go" data-act="qnext">${Q.i + 1 < qs.length ? L("Next question", "السؤال التالي") : L("See how I did", "شاهد نتيجتك")} ${ARW()}</button></div>`
+    : last != null ? `<div class="qfb no"><b>${L("Not quite. Look again: the answer is in the story.", "ليس تمامًا. انظر مرة أخرى: الإجابة في القصة.")}</b>
+        ${q.t === "think" ? `<span class="lbl">${L("Think about what happens in the story.", "فكّر فيما يحدث في القصة.")}</span>` : ""}</div>` : "";
+  return `${top}<div class="quiz"><div class="qcard">
+    <div class="qhead">${budAva(b, true)}<span>${L(`${esc(b.en)} asks`, `${esc(buddyName(b, true))} ${b.kind === "boy" ? "يسأل" : "تسأل"}`)}</span>
+      <span class="qtag ${q.t === "think" ? "think" : ""}">${q.t === "think" ? L("Think about it", "فكّر") : L("Find it in the story", "ابحث في القصة")}</span>
+      <span class="qn">${L(`Question ${Q.i + 1} of ${qs.length}`, `السؤال ${Q.i + 1} من ${qs.length}`)}</span></div>
+    <div class="qq" lang="ar"><button class="sbtn" data-act="qsay" aria-label="${L("Hear the question", "استمع إلى السؤال")}">${I.speaker}</button><span>${esc(hk(q.q))}</span></div>
+    ${getLang() === "en" && q.en ? `<p class="qen">${esc(q.en)}</p>` : ""}
+    <div class="opts">${opts}</div>${fb}</div></div>`;
+}
+
+/** Re-renders the quiz where the child is, without jumping to the top. */
+function quizRedraw(): void {
+  const scr = $("scr"), top = scr?.scrollTop ?? 0;
+  setScreen("quiz");
+  if (scr) scr.scrollTop = top;
+}
+
+function startQuiz(): void {
+  const res = R?.result;
+  if (!R || !res || !res.book.quiz?.length) return;
+  stopListen();
+  const save = R.mode === "demo" ? "demo" : R.sentQuiz.has(res) ? "none" : "saving";
+  res.quiz = { i: 0, tried: res.book.quiz.map(() => []), done: false, save };
+  setScreen("quiz");
+  buddySays(res.book.quiz[0].q);
+}
+
+function quizPick(k: number): void {
+  const res = R?.result, Q = res?.quiz;
+  if (!res || !Q || Q.done) return;
+  const q = res.book.quiz[Q.i], t = Q.tried[Q.i];
+  if (solved(q.a, t) || t.includes(k) || k < 0 || k >= q.o.length) return;
+  t.push(k);
+  quizRedraw();
+  // Right: praise. Wrong twice: the answer, read from the story. Wrong once: look again.
+  buddySays(k === q.a ? PRAISE[Q.i % PRAISE.length] : solved(q.a, t) ? q.o[q.a] : RETRY);
+}
+
+function quizNext(): void {
+  const res = R?.result, Q = res?.quiz;
+  if (!R || !res || !Q) return;
+  stopSpeaking();
+  if (Q.i + 1 < res.book.quiz.length) {
+    Q.i++;
+    setScreen("quiz");
+    buddySays(res.book.quiz[Q.i].q);
+    return;
+  }
+  Q.done = true;
+  // The read failed to save: the answers wait for it, and the retry button sends both.
+  if (Q.save === "saving" && !res.readId && res.save === "failed") Q.save = "failed";
+  setScreen("quiz");
+  buddySays(firstRight(res) === res.book.quiz.length ? QUIZ_END.all : QUIZ_END.some);
+  // Sent once the read itself is saved (saveRead sends them if it finishes later).
+  if (Q.save === "saving" && res.readId) void saveAnswers(res);
+}
+
+async function saveAnswers(res: Result): Promise<void> {
+  const Q = res.quiz;
+  if (!R || !Q || !res.readId) return;
+  const answers = checkAnswers(res.book.quiz, Q.tried);
+  if (!answers) return;
+  Q.save = "saving";
+  if (R.result === res && R.screen === "quiz") quizRedraw();
+  try {
+    await studentApi.answers(res.readId, answers);
+    Q.save = "sent";
+    R?.sentQuiz.add(res);
+  } catch (e) {
+    Q.save = "failed";
+    if (e instanceof ApiError && e.status === 401) toast(L("Please sign in again.", "يرجى تسجيل الدخول مجددًا."));
+  }
+  if (R?.result === res && R.screen === "quiz") quizRedraw();
+}
+
+function pickBuddy(id: string): void {
+  if (!R) return;
+  R.buddy = buddyById(id);
+  store.set(BUDDY_KEY, R.buddy.id);
+  stopListen();
+  document.querySelectorAll<HTMLElement>(".bud").forEach((e) => { e.setAttribute("aria-pressed", String(e.dataset.id === id)); e.classList.remove("talk"); });
+  const el = document.querySelector(`.bud[data-id="${R.buddy.id}"]`);
+  el?.classList.add("talk");
+  void speak(R.buddy.hello, R.buddy).then(() => el?.classList.remove("talk"));
 }
 
 /* ---------------- actions ---------------- */
@@ -605,9 +787,18 @@ export const readerActions: Record<string, (a: HTMLElement) => void> = {
     const t = R.tokens[Number(a.dataset.k)];
     if (!t) return;
     a.classList.remove("said"); void a.offsetWidth; a.classList.add("said");
-    speakWord(t.disp.replace(PUNCT, ""));
+    void speak(t.disp.replace(PUNCT, ""), R.buddy);
   },
-  sayw: (a) => speakWord(a.dataset.w ?? ""),
+  sayw: (a) => { if (R) void speak(a.dataset.w ?? "", R.buddy); },
+  buddy: (a) => pickBuddy(a.dataset.id ?? ""),
+  quiz: () => startQuiz(),
+  qback: () => { stopSpeaking(); setScreen("result"); },
+  qpick: (a) => quizPick(Number(a.dataset.o)),
+  qnext: () => quizNext(),
+  qsay: () => { const res = R?.result; if (R && res?.quiz) void speak(res.book.quiz[res.quiz.i].q, R.buddy); },
+  qev: () => { const res = R?.result, q = res?.quiz && res.book.quiz[res.quiz.i]; if (R && res && q?.ev) void speak(evSentence(res.book.body, q.ev), R.buddy); },
+  qretry: () => { const res = R?.result; if (res) void (res.readId ? saveAnswers(res) : saveRead(res)); },
+  qreread: () => { stopSpeaking(); if (!R) return; R.result = null; setScreen("read"); preloadEars(); },
   retrySave: () => { if (R?.result) void saveRead(R.result); },
   signout: () => { const f = R?.onSignOut; stopAll(); closeModal(); f?.(); },
 };

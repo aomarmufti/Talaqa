@@ -54,6 +54,20 @@ bdi[lang="ar"]{font-family:var(--ar)}
 .gloss td{padding:6px 4px}
 .gloss .ar{font-size:20px}
 .qs{direction:rtl;font:18px/1.9 var(--ar);padding-right:22px;margin:4px 0 0}
+.qs.mcq>li{margin-bottom:8px}
+.qs.mcq ul{list-style:none;padding:0;margin:0;font-size:16px;color:var(--ink-2)}
+.qs.mcq li.right{color:#0B6E48;font-weight:600}
+.qs.mcq .ok{font:600 13px var(--ui)}
+.qs.mcq small{display:block;font-size:14px;color:var(--ink-3)}
+.qedit{border:1.5px solid var(--line);border-radius:16px;padding:10px 12px 12px;margin:0 0 10px}
+.qedit legend{font-size:13px;color:var(--ink-2);padding:0 6px}
+.qedit input:not([type]){width:100%;font:18px/1.5 var(--ar)}
+.qopts{display:grid;gap:6px;margin:8px 0}
+.studio .qopt{flex-direction:row;align-items:center;gap:8px;margin:0}
+.qopt span{font:700 15px/1 var(--ar);color:var(--ink-2)}
+.qopt input[type="radio"]{width:20px;height:20px;accent-color:var(--mint);flex:none}
+.qeditfoot{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.studio .qeditfoot label{margin:0}
 .status-line{font-size:14px;color:var(--ink-2);margin:6px 0 10px}
 .toast{position:fixed;bottom:26px;left:50%;transform:translate(-50%,30px);background:var(--ink);color:#fff;padding:12px 20px;border-radius:999px;font-weight:500;z-index:60;opacity:0;transition:opacity .3s,transform .4s var(--ease);pointer-events:none}
 .toast.on{opacity:1;transform:translate(-50%,0)}

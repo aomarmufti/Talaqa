@@ -835,14 +835,14 @@ const clipKey = t => String(t).replace(/[«»"“”]/g,'').replace(/\s+/g,' ').
 (async function loadClips(){
   try{
     await Promise.all(BUDDIES.map(async b=>{
-      const m = await fetch(`../voices/${b.id}/manifest.json`, {cache:'no-cache'}); if(!m.ok) return;
+      const m = await fetch(`../public/voices/${b.id}/manifest.json`, {cache:'no-cache'}); if(!m.ok) return;
       CLIPS.have[b.id] = new Map(Object.values(await m.json()).filter(c=>c && c.file && c.text).map(c=>[clipKey(c.text), c.file]));
     }));
   }catch(e){}   // opened as a file, or no recordings yet: voices as before
 })();
 function clipFor(text, b){
   const f = CLIPS.have[b.id] && CLIPS.have[b.id].get(clipKey(text));
-  return f ? `../voices/${b.id}/${encodeURIComponent(f)}` : null;
+  return f ? `../public/voices/${b.id}/${encodeURIComponent(f)}` : null;
 }
 function playClip(src){
   stopClip();
