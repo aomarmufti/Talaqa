@@ -6,14 +6,10 @@ import { adminClient, corsHeaders, fail, HttpError, json, readJson, requireTeach
 import { checkAnswers, type QuizQuestion, quizRight } from "../_shared/quiz.ts";
 import { readOutcome, scoreRead } from "../_shared/scoring.ts";
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.120.0";
+import { sessionStudent, sha256, type StudentRow } from "../_shared/session.ts";
 
 const MAX_PIN_FAILS = 5;
 const PIN_WINDOW_MIN = 15;
-
-async function sha256(s: string): Promise<string> {
-  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
-  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
-}
 
 function newToken(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(32));
@@ -32,29 +28,6 @@ async function createSession(db: SupabaseClient, studentId: string, hours: numbe
 }
 
 const normCode = (v: unknown) => str(v, 20).toUpperCase().replace(/[^A-Z0-9]/g, "");
-
-interface StudentRow {
-  id: string;
-  name: string;
-  name_ar: string;
-  level: number;
-  class_id: string;
-  archived: boolean;
-  classes: { name: string; benchmark_wcpm: number };
-}
-
-async function sessionStudent(req: Request, db: SupabaseClient): Promise<StudentRow> {
-  const token = req.headers.get("x-student-token") ?? "";
-  if (!token) throw new HttpError(401, "no_session");
-  const { data } = await db
-    .from("student_sessions")
-    .select("expires_at, students(id, name, name_ar, level, class_id, archived, classes(name, benchmark_wcpm))")
-    .eq("token_hash", await sha256(token))
-    .maybeSingle();
-  const s = data?.students as unknown as StudentRow | null;
-  if (!data || !s || s.archived || new Date(data.expires_at) < new Date()) throw new HttpError(401, "no_session");
-  return s;
-}
 
 /** Days in a row with at least one read, ending today or yesterday, in the child's time zone. */
 function streakOf(dates: string[], tz: string): number {
