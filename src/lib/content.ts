@@ -1,5 +1,6 @@
 import type { ErrorCategory, ReadError } from "../../supabase/functions/_shared/scoring.ts";
 import { getLang, L } from "./i18n.ts";
+export { PAIRS } from "./pairs.ts";
 
 /* ================= Arabic error taxonomy: labels and teaching tips ================= */
 export const CATS: Record<ErrorCategory, { label: string; ar: string; tip: string; tipAr: string }> = {
@@ -37,7 +38,6 @@ export function detailOf(c: Pick<ReadError, "cat" | "a" | "b">): string {
 }
 
 /** Minimal pairs a child can tap to hear: the story's word first, then the slip. */
-export const PAIRS: Record<string, [string, string]> = {'ذد':['ذَهَب','دَهَب'],'ذز':['ذَهَب','زَهَب'],'ثت':['ثَوْب','تَوْب'],'ثس':['ثَوْب','سَوْب'],'صس':['صَيْف','سَيْف'],'طت':['طِين','تِين'],'ضد':['ضَار','دَار'],'عا':['عَمَل','أَمَل'],'قك':['قَلْب','كَلْب'],'حه':['حَرَم','هَرَم']};
 export const SYM: Record<ErrorCategory, string> = {dialect:'ث ذ ق', emphatic:'ط ص ض', dots:'ب ت ث', longvowel:'ا و ي', ending:'ـُ ـَ ـِ', guess:'كَلِمَة', omission:'…', other:'؟'};
 
 /** A 15-minute small-group lesson for each kind of slip. */

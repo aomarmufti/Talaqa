@@ -31,10 +31,37 @@ export async function halaClip(segments: string[]): Promise<HalaClip | null> {
 
 let audio: HTMLAudioElement | null = null;
 let stopCurrent: (() => void) | null = null;
+let unlocked = false;
+
+// A tenth of a second of silence (8 kHz, 8-bit WAV).
+const SILENCE = "data:audio/wav;base64,UklGRkQDAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YSADAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgA==";
+
+/**
+ * Lets Hala's player make sound later. Safari only lets a page start audio from inside a tap, and it
+ * remembers that per player: playing a moment of silence on the first tap keeps the one player Hala
+ * uses allowed from then on, even when a recording starts a little after the tap.
+ */
+export function unlockHala(): void {
+  if (unlocked) return;
+  audio ??= new Audio();
+  const a = audio;
+  if (a.src && !a.paused) { unlocked = true; return; }
+  a.src = SILENCE;
+  a.muted = true;
+  a.play().then(() => { unlocked = true; if (a.src === SILENCE) a.pause(); }, () => { /* the next tap tries again */ }).finally(() => { if (a.src === SILENCE) a.muted = false; });
+}
+
+/** Unlocks Hala's player on the first tap or key press anywhere on the page. */
+export function unlockHalaOnFirstTap(): void {
+  const go = () => { unlockHala(); if (unlocked) for (const t of ["pointerdown", "keydown", "touchend"]) removeEventListener(t, go, true); };
+  for (const t of ["pointerdown", "keydown", "touchend"]) addEventListener(t, go, true);
+}
 
 export interface Playing {
   /** Resolves true when the clip played to its end (or `to`), false if it couldn't play or was stopped. */
   done: Promise<boolean>;
+  /** True when the browser wouldn't play it (no tap yet, or the file failed), not when it was stopped. */
+  failed(): boolean;
   stop(): void;
 }
 
@@ -48,7 +75,8 @@ export function playHala(clip: HalaClip, o: { from?: number; to?: number; onTime
   const a = audio;
   let finish!: (ok: boolean) => void;
   const done = new Promise<boolean>((res) => (finish = res));
-  let over = false, raf = 0;
+  let over = false, raf = 0, failed = false;
+  const fail = () => { failed = true; end(false); };
   const end = (ok: boolean) => {
     if (over) return;
     over = true;
@@ -69,7 +97,7 @@ export function playHala(clip: HalaClip, o: { from?: number; to?: number; onTime
   stopCurrent = stop;
   if (!a.src.endsWith(clip.url)) a.src = clip.url;
   a.onended = () => { o.onTime?.(a.duration); end(true); };
-  a.onerror = () => end(false);
+  a.onerror = fail;
   // play() is called straight away, inside the tap that asked for it (iOS needs that). If the
   // file isn't loaded enough to seek yet, it plays muted until it can jump to `from`.
   const from = o.from ?? 0;
@@ -78,8 +106,11 @@ export function playHala(clip: HalaClip, o: { from?: number; to?: number; onTime
     a.muted = from > 0;
     a.addEventListener("loadedmetadata", () => { if (over) return; a.currentTime = from; a.muted = false; }, { once: true });
   }
-  a.play().then(() => { if (!over) raf = requestAnimationFrame(tick); }, () => end(false));
-  return { done, stop };
+  a.play().then(() => { unlocked = true; if (!over) raf = requestAnimationFrame(tick); }, (e: { name?: string }) => {
+    // AbortError: this play was replaced by the next one, which is not a failure.
+    if (e?.name === "AbortError") end(false); else fail();
+  });
+  return { done, stop, failed: () => failed };
 }
 
 export function stopHala(): void {

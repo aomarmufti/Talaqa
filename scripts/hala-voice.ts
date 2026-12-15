@@ -18,7 +18,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { tokenizePassage } from "../supabase/functions/_shared/scoring.ts";
 import { DEMO_BOOKS } from "../src/app/demo-data.ts";
-import { buildSimScript, passageSegments, simSegments } from "../src/app/sim.ts";
+import { buildSimScript, passageSegments, practiceSegments, simSegments } from "../src/app/sim.ts";
 import { clipKey, clipText, segmentTimes, type Alignment, type Manifest } from "../src/lib/narration.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -36,8 +36,10 @@ export const HALA_DESCRIPTION =
 
 const PREVIEW_TEXT = DEMO_BOOKS[1].body;
 
-// How Hala reads: steady, a little slower than conversation, so a child can follow along.
-const VOICE_SETTINGS = { stability: 0.6, similarity_boost: 0.8, style: 0.1, use_speaker_boost: true, speed: 0.88 };
+// How Hala reads: steady, a little slower than conversation, so a child can follow along. High
+// stability, no style and one fixed seed keep her sounding the same in every recording.
+const VOICE_SETTINGS = { stability: 0.8, similarity_boost: 0.85, style: 0, use_speaker_boost: true, speed: 0.88 };
+const SEED = 4242;
 
 async function api<T>(path: string, body?: unknown): Promise<T> {
   const key = process.env.ELEVENLABS_API_KEY;
@@ -111,6 +113,7 @@ function wanted(): { name: string; segments: string[] }[] {
     out.push({ name: `${b.title} (story)`, segments: passageSegments(tokens) });
     out.push({ name: `${b.title} (Hala's demo read)`, segments: simSegments(buildSimScript(b, tokens).evts) });
   }
+  out.push({ name: "practice words", segments: practiceSegments() });
   const sql = readFileSync(join(root, "supabase/migrations/20261215000100_library.sql"), "utf8");
   for (const m of sql.matchAll(/\(null,\s*'([^']+)',\s*'([^']+)',/g)) {
     out.push({ name: `${m[1]} (library)`, segments: passageSegments(tokenizePassage(m[2])) });
@@ -130,7 +133,7 @@ async function render(force: boolean): Promise<void> {
     const text = clipText(it.segments);
     const r = await api<{ audio_base64: string; alignment: Alignment }>(
       `/v1/text-to-speech/${m.voice.id}/with-timestamps?output_format=mp3_44100_64`,
-      { text, model_id: m.voice.model, voice_settings: VOICE_SETTINGS },
+      { text, model_id: m.voice.model, voice_settings: VOICE_SETTINGS, seed: SEED },
     );
     const file = `${key}.mp3`;
     writeFileSync(join(OUT, file), Buffer.from(r.audio_base64, "base64"));

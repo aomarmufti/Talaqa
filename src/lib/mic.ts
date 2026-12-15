@@ -14,6 +14,27 @@ export function primeAudio(): AudioContext {
   return shared;
 }
 
+/** Opens the microphone, and once more with plain settings if the first try fails for any reason but a refusal. */
+async function getMic(): Promise<MediaStream> {
+  try {
+    return await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  } catch (e) {
+    const name = (e as { name?: string })?.name;
+    if (name === "NotAllowedError" || name === "SecurityError") throw e;
+    await new Promise((r) => setTimeout(r, 250));
+    return await navigator.mediaDevices.getUserMedia({ audio: true });
+  }
+}
+
+/** Says why the microphone wouldn't open, as precisely as the browser lets us. */
+export function micFailure(e: { name?: string; message?: string } | undefined): MicProblem {
+  const name = e?.name ?? "", msg = (e?.message ?? "").toLowerCase();
+  if (name === "NotAllowedError" || name === "SecurityError") return /system/.test(msg) ? "system" : "denied";
+  if (name === "NotFoundError" || name === "OverconstrainedError" || name === "DevicesNotFoundError") return "nomic";
+  if (name === "NotReadableError" || name === "TrackStartError" || name === "AbortError") return "busy";
+  return "error";
+}
+
 export interface Mic {
   /** Stops the microphone. */
   release(): void;
@@ -26,9 +47,11 @@ export interface Mic {
 export async function openMic(onPcm: (x: Float32Array) => void, onProblem: (p: MicProblem) => void): Promise<Mic | null> {
   let stream: MediaStream;
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    stream = await getMic();
   } catch (e) {
-    onProblem((e as { name?: string })?.name === "NotAllowedError" ? "denied" : "error");
+    const err = e as { name?: string; message?: string };
+    console.warn("[talaqa] microphone:", err?.name, err?.message);
+    onProblem(micFailure(err));
     return null;
   }
   const s = (navigator as unknown as { audioSession?: { type: string } }).audioSession;

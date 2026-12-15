@@ -100,7 +100,7 @@ const SRCtor: SRClass | undefined =
   (window as unknown as { SpeechRecognition?: SRClass }).SpeechRecognition ??
   (window as unknown as { webkitSpeechRecognition?: SRClass }).webkitSpeechRecognition;
 
-export type MicProblem = "browser" | "frame" | "denied" | "error";
+export type MicProblem = "browser" | "frame" | "denied" | "system" | "nomic" | "busy" | "error";
 
 /** Whether the page is in a frame that isn't allowed the microphone. */
 export function frameBlocksMic(): boolean {
@@ -149,6 +149,7 @@ export function listen(onText: (committed: string, interim: string) => void, onP
   };
   rec.onerror = (e) => {
     if (e.error === "not-allowed" || e.error === "service-not-allowed") { active = false; onProblem("denied"); }
+    else if (e.error === "audio-capture") { active = false; onProblem("nomic"); }
   };
   rec.onend = () => {
     if (!active) return;
@@ -178,6 +179,9 @@ export function micMessage(p: MicProblem): string {
     browser: L("This browser can't turn speech into text. Use Google Chrome or Microsoft Edge on a laptop, or Safari on a Mac or iPad.", "هذا المتصفح لا يحوّل الكلام إلى نص. استخدم Google Chrome أو Microsoft Edge على حاسوب، أو Safari على Mac أو iPad."),
     frame: L("The microphone is switched off for this page. Open Talaqa in its own browser tab.", "الميكروفون مُعطّل لهذه الصفحة. افتح «طلاقة» في تبويب مستقل في المتصفح."),
     denied: L("Microphone permission was blocked. Allow it from the icon in the address bar, then try again.", "تم حظر إذن الميكروفون. اسمح به من الرمز في شريط العنوان، ثم حاول مجددًا."),
+    system: L("The computer is blocking the microphone for this browser. On a Mac: System Settings → Privacy & Security → Microphone, switch on your browser, then reopen it.", "الجهاز يمنع هذا المتصفح من استخدام الميكروفون. على Mac: إعدادات النظام ← الخصوصية والأمن ← الميكروفون، فعّل المتصفح ثم أعد فتحه."),
+    nomic: L("No microphone was found. Plug in a headset, or choose a microphone in the computer's sound settings.", "لم يُعثر على ميكروفون. صِل سماعة رأس، أو اختر ميكروفونًا من إعدادات الصوت في الجهاز."),
+    busy: L("Another app is using the microphone (Zoom, Teams or FaceTime, for example). Close it, then try again.", "تطبيق آخر يستخدم الميكروفون (مثل Zoom أو Teams أو FaceTime). أغلقه ثم حاول مجددًا."),
     error: L("The microphone didn't respond. Try again in a moment.", "لم يستجب الميكروفون. حاول مجددًا بعد قليل."),
   }[p];
 }
