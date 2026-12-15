@@ -1,0 +1,128 @@
+import { describe, expect, it } from "vitest";
+import {
+  adjusted,
+  align,
+  band,
+  classify,
+  norm,
+  readOutcome,
+  scoreRead,
+  tokenizePassage,
+  tokenizeTranscript,
+} from "../supabase/functions/_shared/scoring.ts";
+
+const MARKET =
+  "ذَهَبَ سَالِمٌ مَعَ جَدِّهِ إِلَى السُّوقِ صَبَاحَ يَوْمِ الْجُمُعَةِ. رَأَى سَالِمٌ الْخُضَارَ وَالْفَوَاكِهَ بِأَلْوَانٍ جَمِيلَةٍ.";
+
+describe("normalisation", () => {
+  it("strips harakat and punctuation and unifies hamza seats and ta marbuta", () => {
+    expect(norm("الْجُمُعَةِ.")).toBe("الجمعه");
+    expect(norm("«شُكْرًا")).toBe("شكرا");
+    expect(norm("إِلَى")).toBe("الي");
+  });
+
+  it("re-attaches a split conjunction و", () => {
+    expect(tokenizeTranscript("و الفواكه")).toEqual(["والفواكه"]);
+  });
+});
+
+describe("classify", () => {
+  it("reads ذ as د as a home-dialect sound, with the Standard letter first", () => {
+    expect(classify("ذهب", "دهب")).toEqual({ cat: "dialect", a: "ذ", b: "د" });
+  });
+  it("treats the reverse swap as a heavy/light or dots slip, not dialect", () => {
+    expect(classify("دهب", "ذهب").cat).toBe("dots");
+  });
+  it("finds emphatic swaps", () => {
+    expect(classify("صباح", "سباح")).toEqual({ cat: "emphatic", a: "ص", b: "س" });
+  });
+  it("finds a dropped ending", () => {
+    expect(classify("حقلا", "حقل").cat).toBe("ending");
+  });
+  it("finds a dropped long vowel", () => {
+    expect(classify("سنوات", "سنوت").cat).toBe("longvowel");
+  });
+  it("marks a skipped word as omission", () => {
+    expect(classify("الجد", undefined).cat).toBe("omission");
+  });
+});
+
+describe("align and score", () => {
+  it("scores a perfect read", () => {
+    const words = tokenizePassage(MARKET).length;
+    const r = scoreRead(MARKET, MARKET, 60);
+    expect(r.reached).toBe(words);
+    expect(r.correct).toBe(words);
+    expect(r.errors).toHaveLength(0);
+    expect(r.accuracy).toBe(1);
+    expect(r.wcpm).toBe(words);
+  });
+
+  it("does not count unread words at the end as errors", () => {
+    const r = scoreRead(MARKET, "ذهب سالم مع جده", 10);
+    expect(r.reached).toBe(4);
+    expect(r.errors).toHaveLength(0);
+  });
+
+  it("classifies a dialect substitution and a skipped word", () => {
+    const r = scoreRead(MARKET, "دهب سالم مع جده الى السوق سباح الجمعه", 30);
+    const cats = r.errors.map((e) => e.cat);
+    expect(cats).toContain("dialect");
+    expect(cats).toContain("emphatic");
+    expect(cats).toContain("omission"); // يوم was skipped
+    expect(r.errors.find((e) => e.cat === "dialect")).toMatchObject({ ref: "ذَهَبَ", said: "دهب", k: 0 });
+  });
+
+  it("does not penalise repetitions or self-corrections", () => {
+    const toks = tokenizePassage("ذَهَبَ سَالِمٌ مَعَ جَدِّهِ");
+    const ops = align(toks, tokenizeTranscript("ذهب سالم سالم مع جد جده"));
+    const extras = ops.filter((o) => o.type === "ins").map((o) => (o.type === "ins" ? o.kind : ""));
+    expect(extras).toEqual(["repetition", "self-correction"]);
+    const r = scoreRead("ذَهَبَ سَالِمٌ مَعَ جَدِّهِ", "ذهب سالم سالم مع جد جده", 6);
+    expect(r.errors).toHaveLength(0);
+    expect(r.repetitions).toBe(1);
+    expect(r.selfCorrections).toBe(1);
+  });
+});
+
+describe("bands and overrules", () => {
+  it("bands accuracy like a running record", () => {
+    expect(band(96)).toBe("independent");
+    expect(band(92)).toBe("instructional");
+    expect(band(85)).toBe("frustration");
+  });
+  it("judges a read against its benchmark", () => {
+    expect(readOutcome(0.97, 70, 60)).toBe("good");
+    expect(readOutcome(0.97, 50, 60)).toBe("warn");
+    expect(readOutcome(0.8, 70, 60)).toBe("crit");
+  });
+  it("adds overruled marks back as correct", () => {
+    const a = adjusted({
+      reached: 10,
+      correct: 8,
+      seconds: 30,
+      errors: [{ k: 1, ref: "x", cat: "other", overruled: true }, { k: 2, ref: "y", cat: "other" }],
+    });
+    expect(a.correct).toBe(9);
+    expect(a.accuracy).toBeCloseTo(0.9);
+    expect(a.wcpm).toBeCloseTo(18);
+  });
+});
+
+describe("repeated words", () => {
+  const CAT = "عِنْدِي قِطَّةٌ صَغِيرَةٌ. اسْمُهَا لُولُو. لَوْنُهَا أَبْيَضُ. تُحِبُّ لُولُو الْحَلِيبَ. تَنَامُ لُولُو عَلَى سَرِيرِي.";
+
+  it("matches a repeated word to the copy the reader is at, not a later one", () => {
+    const r = scoreRead(CAT, "عندي قطه صغيره اسمها لولو", 10);
+    expect(r.reached).toBe(5);
+    expect(r.correct).toBe(5);
+    expect(r.errors).toEqual([]);
+  });
+
+  it("gives each matched word the index of the word heard", () => {
+    const tokens = tokenizePassage(CAT);
+    const ops = align(tokens, tokenizeTranscript("عندي قطه سغيره"));
+    const matched = ops.filter((o) => o.type === "ok" || o.type === "sub");
+    expect(matched.map((o) => ("hi" in o ? o.hi : -1))).toEqual([0, 1, 2]);
+  });
+});

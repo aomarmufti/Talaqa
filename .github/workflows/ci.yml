@@ -1,0 +1,28 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches-ignore: [main]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Type-check
+        run: npm run typecheck
+      - name: Scoring tests
+        run: npm test
+      - name: Database and row level security tests
+        run: npm run test:db
+      - name: Type-check Edge Functions
+        run: npx -y deno@2.9.9 check student/index.ts write-story/index.ts
+        working-directory: supabase/functions
+      - name: Build
+        run: npx vite build

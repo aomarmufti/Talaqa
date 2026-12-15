@@ -1,0 +1,535 @@
+// The child's reading app: a shelf, the reading screen, and the celebration with sounds to polish.
+// Two modes: "student" reads with the microphone and saves to the teacher; "demo" adds a scripted
+// demo reader (Hala) and saves nothing.
+import {
+  align, PUNCT, readOutcome, scoreOps, stripDiacritics, tokenizePassage, tokenizeTranscript,
+  type ErrorCategory, type ReadError, type ReadScore, type Token,
+} from "../../supabase/functions/_shared/scoring.ts";
+import { ApiError, studentApi, type ShelfBook, type StudentHome } from "../lib/api.ts";
+import { cover, I, PAIRS, SYM } from "../lib/content.ts";
+import { ARW, getLang, L } from "../lib/i18n.ts";
+import { ensureVoice, listen, micMessage, micProblem, noVoiceMsg, say, speakWord, stopSpeaking, type Listener, type MicProblem } from "../lib/speech.ts";
+import { $, bidi, esc, reduced, toast, wait } from "../lib/util.ts";
+import { DEMO_BOOKS, DEMO_KID, type DemoBook } from "./demo-data.ts";
+import { fmtTime, liveStates, wordsHtml, type WordState } from "./words.ts";
+import { closeModal, openModal } from "./ui.ts";
+
+type Screen = "home" | "read" | "result";
+interface Result {
+  score: ReadScore;
+  prev: number | null;
+  book: ShelfBook;
+  save: "demo" | "saving" | "sent" | "failed";
+  transcript: string;
+}
+interface Session {
+  mode: "sim" | "live";
+  finalText: string;
+  interim: string;
+  t0: number;
+  tEnd?: number;
+  simTime: number;
+  timerId?: ReturnType<typeof setInterval>;
+  timeouts: ReturnType<typeof setTimeout>[];
+  rec: Listener | null;
+}
+
+interface ReaderState {
+  mode: "demo" | "student";
+  kid: { name: string; name_ar: string; level: number };
+  stats: { streak: number; stars: number };
+  className: string;
+  shelf: ShelfBook[];
+  book: ShelfBook | null;
+  tokens: Token[];
+  screen: Screen;
+  harakat: boolean;
+  sound: boolean;
+  notice: string | null;
+  lastStates: WordState[] | null;
+  result: Result | null;
+  onSignOut?: () => void;
+}
+
+let R: ReaderState | null = null;
+let session: Session | null = null;
+let host: HTMLElement | null = null;
+
+/* ---------------- entry points ---------------- */
+export function mountDemo(el: HTMLElement): void {
+  stopAll();
+  host = el;
+  R = {
+    mode: "demo", kid: DEMO_KID, stats: { streak: 5, stars: 34 }, className: "",
+    shelf: DEMO_BOOKS, book: null, tokens: [], screen: "home", harakat: true, sound: true,
+    notice: null, lastStates: null, result: null,
+  };
+  loadBook(DEMO_BOOKS[1]);
+  render();
+}
+
+export function mountStudent(el: HTMLElement, home: StudentHome, onSignOut: () => void): void {
+  stopAll();
+  host = el;
+  R = {
+    mode: "student", kid: home.student, stats: home.stats, className: home.class.name,
+    shelf: home.shelf, book: null, tokens: [], screen: "home", harakat: true, sound: true,
+    notice: null, lastStates: null, result: null, onSignOut,
+  };
+  if (home.shelf[0]) loadBook(home.shelf[0]);
+  render();
+}
+
+/** Re-renders after a language change. */
+export function rerenderReader(): void {
+  if (R && host && document.body.contains(host)) render();
+}
+
+export function stopAll(): void {
+  stopSession(true);
+  stopListen();
+  R = null;
+}
+
+/** Starts the scripted demo read straight away (the landing page's "Watch Hala read"). */
+export function autoplayDemo(): void {
+  if (!R || R.mode !== "demo") return;
+  setScreen("read");
+  setTimeout(() => runSim(), 500);
+}
+
+/* ---------------- rendering ---------------- */
+const GLYPHS = "ط ل ا ق ة ق ر أ ع ب".split(" ");
+const kidName = () => (R ? L(R.kid.name, R.kid.name_ar || R.kid.name) : "");
+
+function render(): void {
+  if (!R || !host) return;
+  const glyphs = GLYPHS.map((g, i) => `<span class="glyph" aria-hidden="true" style="top:${(i * 37) % 90}%;${i % 2 ? "left" : "right"}:${(i * 13) % 30}%;transform:rotate(${(i % 3 - 1) * 12}deg)">${g}</span>`).join("");
+  host.innerHTML = R.mode === "demo"
+    ? `<div class="stage">${glyphs}<div class="ipad"><div class="scr" id="scr">${screenHtml()}</div></div></div>`
+    : `<div class="stage full">${glyphs}<div class="scr solo" id="scr">${screenHtml()}</div></div>`;
+  afterScreen();
+}
+
+function screenHtml(): string {
+  if (!R) return "";
+  if (R.screen === "read" && R.book) return readHtml();
+  if (R.screen === "result" && R.result) return resultHtml();
+  return homeHtml();
+}
+
+function setScreen(s: Screen): void {
+  if (!R) return;
+  R.screen = s;
+  const scr = $("scr");
+  if (!scr) return render();
+  scr.innerHTML = screenHtml();
+  scr.scrollTop = 0;
+  afterScreen();
+}
+
+function afterScreen(): void {
+  if (!R) return;
+  if (R.screen === "read") {
+    renderWords(R.lastStates);
+    if (session) { const h = $("heardTxt"); if (h) h.textContent = (session.finalText + " " + session.interim).trim(); }
+  }
+  if (R.screen === "result") celebrate();
+}
+
+function homeHtml(): string {
+  const r = R!, b = r.book;
+  const initial = esc([...stripDiacritics(r.kid.name_ar || r.kid.name)][0] ?? "");
+  const shelf = r.shelf.map((p, i) => `<button class="book ${p === b ? "cur" : ""}" data-act="pick" data-i="${i}"><span class="cover">${cover(p.cover)}</span><b lang="ar">${esc(p.title)}</b><span>${p.assigned && !p.done ? `<span class="chip" style="padding:1px 8px;font-size:12px">${L("From your teacher", "من معلّمتك")}</span> ` : ""}${L("Level", "المستوى")} ${p.level} · ${esc(L(p.band_en, p.band_ar))}</span></button>`).join("");
+  const words = b ? r.tokens.length : 0, pace = Math.max(20, (b?.benchmark_wcpm ?? 40)), mins = Math.max(1, Math.round(words / pace));
+  return `<div class="apptop"><span class="ava" lang="ar">${initial}</span><div class="hello"><b>${L(`Hi, ${esc(r.kid.name)}`, `مرحبًا يا ${esc(r.kid.name_ar || r.kid.name)}`)}</b><span>${L(`Level ${r.kid.level} reader`, `قارئ في المستوى ${r.kid.level}`)}${r.className ? ` · ${esc(r.className)}` : ""}</span></div>
+      <div class="pills"><span class="pill">${I.flame}${L(`${r.stats.streak}-day streak`, `${r.stats.streak} أيام متتالية`)}</span><span class="pill">${I.star}${L(`${r.stats.stars} stars`, `${r.stats.stars} نجمة`)}</span>
+      ${r.mode === "student" ? `<button class="pill" data-act="signout">${L("Not you? Sign out", "لستَ أنت؟ خروج")}</button>` : ""}</div></div>
+    ${b ? `<div class="hero"><span class="cover">${cover(b.cover)}</span><div>
+      <div class="lvl">${b.assigned && !b.done ? L("From your teacher", "من معلّمتك") : L("Today's book", "كتاب اليوم")} · ${L("Level", "المستوى")} ${b.level}</div>
+      <h3 lang="ar">${esc(b.title)}</h3>
+      <div class="meta">${L(`${words} words · about ${mins} minute${mins > 1 ? "s" : ""}`, `${words} كلمة · نحو ${mins} دقيقة`)}</div>
+      <button class="go" data-act="open">${I.play.replace(/34/g, "22")} ${L("Read to Talaqa", "اقرأ لـ«طلاقة»")}</button></div></div>`
+      : `<div class="notice">${L("Your teacher hasn't added any books yet.", "لم تُضف معلّمتك أي كتب بعد.")}</div>`}
+    <div class="shelf-h"><h4>${L("My shelf", "رفّي")}</h4><span>${L("Tap a book to switch", "اضغط على كتاب لتغييره")}</span></div>
+    <div class="shelf">${shelf}</div>`;
+}
+
+function readHtml(): string {
+  const r = R!, b = r.book!, act = !!session, demo = r.mode === "demo";
+  const label = act
+    ? session!.mode === "live" ? L("Listening…", "أستمع…") : L("Hala is reading…", "هالة تقرأ…")
+    : demo ? L("Listen to Hala read", "استمع إلى هالة تقرأ") : L("Start reading", "ابدأ القراءة");
+  const sub = act
+    ? L("Tap when you finish", "اضغط عندما تنتهي")
+    : demo ? L("A demo reader, with a few typical slips", "قارئة تجريبية، مع أخطاء شائعة") : L("Tap, then read the story aloud", "اضغط، ثم اقرأ القصة بصوت عالٍ");
+  const orbAct = act ? "stop" : demo ? "sim" : "mic";
+  return `<div class="rtop"><button class="iconbtn back" data-act="home" aria-label="${L("Back", "رجوع")}">${I.back}</button><span class="rtitle" lang="ar">${esc(b.title)}</span>
+      <div class="toggles"><button class="tg lf" data-act="listen" ${act ? 'disabled style="opacity:.4"' : ""}>${I.speaker} ${L("Listen first", "استمع أولًا")}</button>
+      <button class="tg" data-act="harakat" aria-pressed="${r.harakat}">${L("Harakat", "الحركات")}<i></i></button>
+      ${demo ? `<button class="tg" data-act="sound" aria-pressed="${r.sound}">${L("Sound", "الصوت")}<i></i></button>` : ""}</div></div>
+    <div class="page" id="passage" lang="ar"></div>
+    ${r.notice ? `<div class="notice">${esc(r.notice)}</div>` : ""}
+    <div class="heard" id="heard"><span class="lbl">${L("Talaqa heard", "سمعت «طلاقة»")}</span><span id="heardTxt">${act ? "" : "…"}</span></div>
+    <div class="dock">
+      ${demo ? `<button class="go ghost" data-act="mic" ${act ? 'disabled style="opacity:.4"' : ""}>${I.mic} ${L("Read it myself", "سأقرأ بنفسي")}</button>` : ""}
+      <button class="orb ${act ? "live" : ""}" id="orb" data-act="${orbAct}" aria-label="${esc(label)}">${act ? I.stop : demo ? I.play : I.mic.replace(/20/g, "34")}</button>
+      <div class="side"><b id="orbLbl">${label}</b><span>${sub}</span></div>
+      <div class="bars" id="bars" aria-hidden="true">${"<i></i>".repeat(12)}</div>
+      <span class="timer" id="timer">${act ? fmtTime(elapsed()) : "0:00"}</span>
+    </div>`;
+}
+
+function renderWords(states: WordState[] | null): void {
+  if (!R) return;
+  R.lastStates = states;
+  const el = $("passage");
+  if (el) el.innerHTML = wordsHtml(R.tokens, states, R.harakat, true);
+}
+
+function loadBook(p: ShelfBook): void {
+  if (!R) return;
+  if (session) stopSession(true);
+  R.book = p;
+  R.tokens = tokenizePassage(p.body);
+  R.lastStates = null;
+  R.result = null;
+  R.notice = null;
+}
+
+/* ---------------- listen first: a model reading, phrase by phrase ---------------- */
+let listenRun = 0, listening = false;
+function phrasesOf(toks: Token[]): number[][] {
+  const out: number[][] = [];
+  let cur: number[] = [];
+  toks.forEach((t, k) => { cur.push(k); if (/[.!?؟،؛:»]$/.test(t.disp) || cur.length >= 6) { out.push(cur); cur = []; } });
+  if (cur.length) out.push(cur);
+  return out;
+}
+function stopListen(): void {
+  if (!listening) return;
+  listenRun++;
+  listening = false;
+  stopSpeaking();
+  document.querySelectorAll("#passage .w.cur").forEach((e) => e.classList.remove("cur"));
+  document.querySelector(".tg.lf")?.classList.remove("on");
+}
+async function listenFirst(): Promise<void> {
+  if (session || !R) return;
+  if (listening) return stopListen();
+  const run = ++listenRun;
+  listening = true;
+  document.querySelector(".tg.lf")?.classList.add("on");
+  const ph = phrasesOf(R.tokens);
+  const mark = (i: number) => document.querySelectorAll("#passage .w").forEach((e, k) => e.classList.toggle("cur", !!ph[i] && ph[i].includes(k)));
+  if (await ensureVoice()) {
+    stopSpeaking();
+    for (let i = 0; i < ph.length && run === listenRun && R; i++) { mark(i); await say(ph[i].map((k) => R!.tokens[k].disp).join(" "), { pitch: 1, rate: 0.8 }); }
+  } else toast(noVoiceMsg());
+  if (run === listenRun) stopListen();
+}
+
+/* ---------------- reading session ---------------- */
+let barsTimer: ReturnType<typeof setInterval> | undefined;
+function animateBars(on: boolean): void {
+  clearInterval(barsTimer);
+  const set = () => { const b = $("bars"); if (b) [...b.children].forEach((i) => ((i as HTMLElement).style.height = on ? 18 + Math.random() * 82 + "%" : "18%")); };
+  set();
+  if (on && !reduced) barsTimer = setInterval(set, 110);
+}
+
+function startSession(mode: Session["mode"]): void {
+  stopSession(true);
+  stopListen();
+  session = { mode, finalText: "", interim: "", t0: performance.now(), simTime: 0, timeouts: [], rec: null };
+  R!.result = null;
+  setScreen("read");
+  renderWords(R!.tokens.map(() => ({ cls: "" })));
+  session.timerId = setInterval(() => { const t = $("timer"); if (t) t.textContent = fmtTime(elapsed()); }, 200);
+  animateBars(true);
+}
+
+function elapsed(): number {
+  if (!session) return 0;
+  return session.mode === "sim" ? session.simTime : ((session.tEnd ?? performance.now()) - session.t0) / 1000;
+}
+
+function onTranscript(): void {
+  if (!session || !R) return;
+  const text = (session.finalText + " " + session.interim).trim();
+  const h = $("heardTxt");
+  if (h) h.textContent = text;
+  const hyp = tokenizeTranscript(text);
+  // Only the microphone's trailing word is still changing; the demo reader's words are already whole.
+  const tent = session.mode === "live" && session.interim ? hyp.length - 1 : Infinity;
+  if (hyp.length) renderWords(liveStates(R.tokens, align(R.tokens, hyp), tent));
+}
+
+function stopSession(silent: boolean): void {
+  if (!session) return;
+  const s = session;
+  clearInterval(s.timerId);
+  s.timeouts.forEach(clearTimeout);
+  s.rec?.stop();
+  stopSpeaking();
+  const secs = Math.max(1, elapsed()), text = (s.finalText + " " + s.interim).trim();
+  session = null;
+  animateBars(false);
+  if (silent || !R || !R.book) return;
+  const score = scoreOps(R.tokens, align(R.tokens, tokenizeTranscript(text)), secs);
+  if (!score.reached) {
+    R.notice = L("No speech matched the story. Check the microphone, then try again.", "لم يُطابَق أي كلام مع القصة. تحقّق من الميكروفون ثم حاول مجددًا.");
+    setScreen("read");
+    return;
+  }
+  R.result = { score, prev: null, book: R.book, save: R.mode === "demo" ? "demo" : "saving", transcript: text };
+  if (R.mode === "demo") R.result.prev = 42;
+  setScreen("result");
+  if (R.mode === "student") void saveRead(R.result);
+}
+
+async function saveRead(res: Result): Promise<void> {
+  res.save = "saving";
+  updateSaveStatus();
+  try {
+    const out = await studentApi.submit(res.book.id, res.transcript, res.score.seconds);
+    res.score = out.read;
+    res.prev = out.prev_wcpm;
+    res.save = "sent";
+    if (R) {
+      R.stats.stars += starsOf(res);
+      const b = R.shelf.find((x) => x.id === res.book.id);
+      if (b) b.done = true;
+    }
+    if (R?.result === res) setScreen("result");
+  } catch (e) {
+    res.save = "failed";
+    if (e instanceof ApiError && e.status === 401) toast(L("Please sign in again.", "يرجى تسجيل الدخول مجددًا."));
+    updateSaveStatus();
+  }
+}
+
+function updateSaveStatus(): void {
+  const el = $("saveStatus");
+  if (el && R?.result) el.outerHTML = saveStatusHtml(R.result);
+}
+
+/* ---------------- demo reader (scripted) ---------------- */
+function buildSimScript(p: DemoBook, tokens: Token[]) {
+  const evts: { t: number; w: string; s: string }[] = [];
+  let t = 0.6;
+  const base = 60 / p.pace, used = new Set<string>();
+  let seed = p.level * 97 + 7;
+  const rnd = () => { seed |= 0; seed = (seed + 0x6d2b79f5) | 0; let x = Math.imul(seed ^ (seed >>> 15), 1 | seed); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
+  for (const tok of tokens) {
+    const mod = !used.has(tok.n) && p.sim[tok.n] ? p.sim[tok.n] : null;
+    if (mod) used.add(tok.n);
+    const step = base * (0.75 + rnd() * 0.5);
+    if (mod?.omit) { t += base * 0.3; continue; }
+    if (mod) t += 0.5 + rnd() * 0.8;
+    if (mod?.selfcorrect) { t += step; evts.push({ t, w: mod.selfcorrect, s: mod.scSay ?? mod.selfcorrect }); t += 0.7; }
+    t += step;
+    const clean = tok.disp.replace(PUNCT, "");
+    evts.push({ t, w: mod?.sub ? mod.sub : stripDiacritics(clean), s: mod?.sub ? mod.say ?? mod.sub : clean });
+    if (mod?.repeat) { t += step * 0.8; evts.push({ t, w: stripDiacritics(clean), s: clean }); }
+  }
+  return { evts, end: t + 0.5 };
+}
+
+async function runSim(): Promise<void> {
+  if (!R || !R.book) return;
+  const book = R.book as DemoBook;
+  if (!book.sim) return;
+  R.notice = null;
+  const voiced = R.sound && "speechSynthesis" in window && (await ensureVoice());
+  if (R.sound && !voiced) R.notice = L("This device has no Arabic voice, so the demo reader is silent. Open the page in Microsoft Edge, or on a Mac or iPad, to hear her.", "لا يوجد صوت عربي على هذا الجهاز، لذلك تقرأ القارئة التجريبية بصمت. افتح الصفحة في Microsoft Edge أو على جهاز Mac أو iPad لتسمعها.");
+  startSession("sim");
+  const my = session!, { evts, end } = buildSimScript(book, R.tokens);
+  const show = (k: number) => {
+    const words = evts.slice(0, k + 1).map((x) => x.w);
+    my.finalText = words.slice(0, -1).join(" ");
+    my.interim = words[words.length - 1];
+    my.simTime = evts[k].t;
+    onTranscript();
+  };
+  if (voiced) {
+    stopSpeaking();
+    for (let k = 0; k < evts.length; k++) {
+      if (session !== my) return;
+      show(k);
+      await say(evts[k].s);
+      if (session !== my) return;
+      await wait(k + 1 < evts.length ? Math.min(950, Math.max(40, (evts[k + 1].t - evts[k].t - 0.6) * 420)) : 0);
+    }
+  } else {
+    const SPEED = 1.6, startWall = performance.now();
+    clearInterval(my.timerId);
+    my.timerId = setInterval(() => { if (session !== my) return; my.simTime = Math.min(end, ((performance.now() - startWall) / 1000) * SPEED); const t = $("timer"); if (t) t.textContent = fmtTime(my.simTime); }, 120);
+    await new Promise<void>((res) => {
+      evts.forEach((e, k) => my.timeouts.push(setTimeout(() => { if (session === my) show(k); }, (e.t / SPEED) * 1000)));
+      my.timeouts.push(setTimeout(res, (end / SPEED) * 1000 + 50));
+    });
+  }
+  if (session !== my) return;
+  my.simTime = end;
+  my.finalText = evts.map((x) => x.w).join(" ");
+  my.interim = "";
+  stopSession(false);
+}
+
+/* ---------------- live microphone ---------------- */
+function runLive(): void {
+  if (!R) return;
+  const problem = micProblem();
+  if (problem) return showMicProblem(problem);
+  R.notice = null;
+  startSession("live");
+  const my = session!;
+  let ending = false;
+  my.rec = listen(
+    (committed, interim) => {
+      if (session !== my || !R) return;
+      my.finalText = committed;
+      my.interim = interim;
+      onTranscript();
+      // Last word reached and read right: finish now rather than wait for the recogniser to settle.
+      const ops = align(R.tokens, tokenizeTranscript(committed + " " + interim));
+      const last = [...ops].reverse().find((o) => o.type === "ok" || o.type === "sub");
+      if (!ending && last && "k" in last && last.k === R.tokens.length - 1 && (last.type === "ok" || !interim)) {
+        ending = true;
+        setTimeout(() => { if (session === my) stopSession(false); }, 350);
+      }
+    },
+    (p) => { if (session === my) { stopSession(true); setScreen("read"); showMicProblem(p); } },
+  );
+}
+
+function showMicProblem(p: MicProblem): void {
+  openModal(() => `<div class="bar"><button class="iconbtn" data-act="closeModal" aria-label="${L("Close", "إغلاق")}">${I.close}</button></div>
+    <h1>${L("Read it yourself", "اقرأ بنفسك")}</h1><p>${micMessage(p)}</p>
+    <ol><li>${L("Use Chrome or Edge on a laptop or Android tablet, or Safari on a Mac or iPad.", "استخدم Chrome أو Edge على حاسوب أو جهاز Android، أو Safari على Mac أو iPad.")}</li>
+    <li>${L("Allow the microphone when the browser asks.", "اسمح باستخدام الميكروفون عندما يطلب المتصفح ذلك.")}</li>
+    <li>${L("A headset with a microphone works best in a busy classroom.", "سماعة رأس بميكروفون هي الأفضل في صف مزدحم.")}</li></ol>
+    ${R?.mode === "demo" ? `<p class="meta">${L('Until then, "Listen to Hala read" shows the whole experience.', "حتى ذلك الحين، يعرض زر «استمع إلى هالة تقرأ» التجربة كاملة.")}</p>` : ""}`);
+}
+
+/* ---------------- result ---------------- */
+const bidiIf = (s: string) => (getLang() === "ar" ? esc(s) : bidi(esc(s)));
+const outcomeOf = (res: Result) => readOutcome(res.score.accuracy, res.score.wcpm, res.book.benchmark_wcpm);
+const starsOf = (res: Result) => ({ good: 3, warn: 2, crit: 1 })[outcomeOf(res)];
+
+function kidCard(e: ReadError): string {
+  const k: ErrorCategory = e.cat;
+  const pair = PAIRS[(e.a ?? "") + (e.b ?? "")] ?? PAIRS[(e.b ?? "") + (e.a ?? "")];
+  const right = pair ? pair[0] : e.ref, wrong = pair ? pair[1] : e.said ?? "";
+  const T: Record<ErrorCategory, [string, string]> = {
+    dialect: [L("Say it the Fusha way", "انطقها بالفصحى"), L(`In stories we say ${e.a}, not ${e.b}.`, `في القصص نقول ${e.a} وليس ${e.b}.`)],
+    emphatic: [L("Heavy or light letter?", "حرف ثقيل أم خفيف؟"), L(`${e.a} and ${e.b} sound close. Listen to both.`, `${e.a} و${e.b} متقاربان. استمع إلى الاثنين.`)],
+    dots: [L("Look at the dots", "انتبه إلى النقاط"), L("Count the dots before you say the letter.", "عُدّ النقاط قبل أن تنطق الحرف.")],
+    longvowel: [L("Stretch the long sound", "مُدّ الصوت الطويل"), L("ا و ي make the sound longer.", "ا و ي تجعل الصوت أطول.")],
+    ending: [L("Read to the very end", "اقرأ حتى آخر الكلمة"), L("The last letter matters too.", "الحرف الأخير مهمّ أيضًا.")],
+    guess: [L("Read the whole word", "اقرأ الكلمة كلها"), L("Go slowly, one part at a time.", "ببطء، جزءًا بعد جزء.")],
+    omission: [L("Don't skip a word", "لا تتجاوز أي كلمة"), L("Run your finger under each word.", "مرّر إصبعك تحت كل كلمة.")],
+    other: [L("Tricky word", "كلمة صعبة"), L("Listen, then try again.", "استمع ثم حاول مجددًا.")],
+  };
+  const sym = e.a ?? SYM[k] ?? "؟";
+  return `<div class="pair"><span class="lt" lang="ar">${esc(sym)}</span><div class="what"><b>${T[k][0]}</b><span>${bidiIf(T[k][1])}</span></div>
+    <div class="say2">${right ? `<button class="right" data-act="sayw" data-w="${esc(right)}" lang="ar">${I.speaker}${esc(right)}</button>` : ""}${wrong && k !== "omission" ? `<button data-act="sayw" data-w="${esc(wrong)}" lang="ar">${I.speaker}${esc(wrong)}</button>` : ""}</div></div>`;
+}
+
+function saveStatusHtml(res: Result): string {
+  const pill = (bg: string, fg: string, html: string) => `<span class="pill sent" id="saveStatus" style="background:${bg};color:${fg}">${html}</span>`;
+  if (res.save === "demo") return pill("var(--honey-soft)", "#6B4C00", L("Demo read · not saved", "قراءة تجريبية · لم تُحفظ"));
+  if (res.save === "saving") return pill("var(--paper)", "var(--ink-2)", `<span class="spin" style="border-color:var(--ink-3);border-right-color:transparent"></span> ${L("Sending to your teacher…", "جارٍ الإرسال إلى معلّمتك…")}`);
+  if (res.save === "sent") return pill("var(--mint-soft)", "#0B6E48", `${I.check} ${L("Sent to your teacher", "أُرسلت إلى معلّمتك")}`);
+  return `<button class="pill sent" id="saveStatus" data-act="retrySave" style="background:var(--rose-soft);color:#A3172B">${L("Not sent. Tap to try again", "لم تُرسل. اضغط للمحاولة مجددًا")}</button>`;
+}
+
+function resultHtml(): string {
+  const res = R!.result!, s = res.score, out = outcomeOf(res), wpm = Math.round(s.wcpm), stars = starsOf(res);
+  const name = kidName();
+  const title = { good: L(`Level up! Amazing reading, ${name}.`, `قراءة رائعة يا ${name}!`), warn: L(`Great reading, ${name}!`, `قراءة رائعة يا ${name}!`), crit: L("Nice effort! Let's practise together.", "محاولة جميلة! لنتدرّب معًا.") }[out];
+  const frac = Math.min(1, s.wcpm / res.book.benchmark_wcpm), C = 2 * Math.PI * 78;
+  const seen = new Set<string>();
+  const cards = s.errors.filter((e) => { const k = e.cat + (e.a ?? ""); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 3).map(kidCard).join("");
+  const delta = res.prev != null ? wpm - Math.round(res.prev) : null;
+  return `<div class="confetti" id="confetti" aria-hidden="true"></div>
+  <div class="rtop"><button class="iconbtn back" data-act="home" aria-label="${L("Back", "رجوع")}">${I.back}</button><span class="rtitle" lang="ar">${esc(res.book.title)}</span>
+    <div class="toggles">${saveStatusHtml(res)}</div></div>
+  <div class="res">
+    <div class="win">
+      <div class="ringwrap"><svg viewBox="0 0 180 180"><circle cx="90" cy="90" r="78" fill="none" stroke="rgba(255,255,255,.12)" stroke-width="14"/>
+        <circle class="ringarc" id="ringarc" cx="90" cy="90" r="78" fill="none" stroke="#FF7F1E" stroke-width="14" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C}" data-to="${C * (1 - frac)}"/></svg>
+        <div class="num"><b id="wpmNum">0</b><span>${L("words a minute", "كلمة في الدقيقة")}</span></div></div>
+      <div class="stars">${[0, 1, 2].map((i) => `<span data-star="${i < stars ? 1 : 0}">${I.bigstar}</span>`).join("")}</div>
+      <h3>${esc(title)}</h3>
+      <p>${L(`You read ${s.correct} of ${s.reached} words right.`, `قرأتَ ${s.correct} من ${s.reached} كلمة بشكل صحيح.`)}</p>
+      <div class="stat2"><div><b>${Math.round(s.accuracy * 100)}%</b><span>${L("accuracy", "الدقة")}</span></div>
+        <div><b>${delta != null ? (delta >= 0 ? "+" : "") + delta : "–"}</b><span>${L("words a minute vs last time", "كلمة في الدقيقة مقارنة بالمرة السابقة")}</span></div></div>
+    </div>
+    <div class="polish">
+      <h4>${cards ? L("Sounds to polish", "أصوات لنُتقنها") : L("A perfect read!", "قراءة مثالية!")}</h4>
+      <p>${cards ? L("Tap to hear each one. The green one is how the story says it.", "اضغط لتسمع كل واحدة. الخضراء هي كما في القصة.") : L("Not a single slip. Ready for the next book.", "ولا خطأ واحد. أنت جاهز للكتاب التالي.")}</p>
+      ${cards}
+      <div class="resbtns"><button class="go" data-act="${R!.mode === "demo" ? "sim" : "again"}">${L("Read again", "اقرأ مجددًا")}</button>
+        ${R!.mode === "demo"
+          ? `<a class="go ghost" href="#/signup">${L("Set up your own class", "أنشئ صفّك")} ${ARW()}</a>`
+          : `<button class="go ghost" data-act="home">${L("Choose another book", "اختر كتابًا آخر")}</button>`}</div>
+    </div>
+  </div>`;
+}
+
+function celebrate(): void {
+  const arc = $("ringarc"), num = $("wpmNum");
+  if (!arc || !num || !R?.result) return;
+  const target = Math.round(R.result.score.wcpm);
+  setTimeout(() => (arc.style.strokeDashoffset = arc.dataset.to ?? "0"), 80);
+  if (reduced) num.textContent = String(target);
+  else {
+    const t0 = performance.now();
+    const tick = (now: number) => { const p = Math.min(1, (now - t0) / 1300); num.textContent = String(Math.round(target * (1 - Math.pow(1 - p, 3)))); if (p < 1) requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+  }
+  document.querySelectorAll<HTMLElement>("[data-star]").forEach((s, i) => setTimeout(() => { if (s.dataset.star === "1") s.querySelector("svg")?.classList.add("on"); }, 500 + i * 260));
+  if (reduced || outcomeOf(R.result) === "crit") return;
+  const c = $("confetti"), glyph = "طلاقةقرأعبتسم", cols = ["#FF7F1E", "#FFC93C", "#2E7CF6", "#14A06B", "#E5384F", "#6A5CFF"];
+  if (!c) return;
+  c.innerHTML = Array.from({ length: 34 }, (_, i) => `<span style="left:${(i * 29) % 100}%;color:${cols[i % cols.length]};animation-duration:${2.2 + (i % 7) * 0.35}s;animation-delay:${(i % 9) * 0.12}s;font-size:${18 + (i % 4) * 7}px">${glyph[i % glyph.length]}</span>`).join("");
+  setTimeout(() => { if (c) c.innerHTML = ""; }, 6000);
+}
+
+/* ---------------- actions ---------------- */
+export const readerActions: Record<string, (a: HTMLElement) => void> = {
+  pick: (a) => { if (!R) return; loadBook(R.shelf[Number(a.dataset.i)]); setScreen("home"); },
+  open: () => { if (!R) return; R.notice = null; setScreen("read"); },
+  home: () => { stopSession(true); stopListen(); setScreen("home"); },
+  sim: () => {
+    if (!R) return;
+    if (!(R.book as DemoBook).sim) loadBook(DEMO_BOOKS[1]);
+    void runSim();
+  },
+  again: () => { if (!R) return; R.result = null; setScreen("read"); },
+  listen: () => void listenFirst(),
+  stop: () => stopSession(false),
+  mic: () => runLive(),
+  harakat: (a) => {
+    if (!R) return;
+    R.harakat = !R.harakat;
+    a.setAttribute("aria-pressed", String(R.harakat));
+    const p = $("passage");
+    if (!p) return;
+    p.classList.add("fade");
+    setTimeout(() => { renderWords(R?.lastStates ?? null); p.classList.remove("fade"); }, 180);
+  },
+  sound: (a) => { if (!R) return; R.sound = !R.sound; a.setAttribute("aria-pressed", String(R.sound)); if (!R.sound) stopSpeaking(); },
+  word: (a) => {
+    if (session || !R) return;
+    const t = R.tokens[Number(a.dataset.k)];
+    if (!t) return;
+    a.classList.remove("said"); void a.offsetWidth; a.classList.add("said");
+    speakWord(t.disp.replace(PUNCT, ""));
+  },
+  sayw: (a) => speakWord(a.dataset.w ?? ""),
+  retrySave: () => { if (R?.result) void saveRead(R.result); },
+  signout: () => { const f = R?.onSignOut; stopAll(); closeModal(); f?.(); },
+};
