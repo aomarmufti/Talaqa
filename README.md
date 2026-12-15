@@ -105,6 +105,14 @@ node scripts/hala-voice.ts render        # records the demo and library stories;
 ```
 Run `render` again after changing a demo or library story: it records only what changed and removes the rest.
 
+The demo slips (`sim` in `src/app/demo-data.ts`) must be ones the voice really says. ElevenLabs smooths
+small sound changes back into the real word: it reads دَهَبَ as ذَهَبَ, سَبَاحَ as صَبَاحَ and قِتَّةٌ as
+قِطَّةٌ, so those slips were marked red but never heard. The demo now uses slips that stay audible:
+look-alike letters (الْجَلِيبَ, الْحُضَارَ, يَجْرُسُ, كَبِيرًا), guessed words (سَعِيدٌ, لُبْنَانَ, سَاعَاتٍ),
+a skipped word, repeats and self-corrections. To check a new slip, cut the word out of the recording
+(its times are in the manifest) and run it through ElevenLabs speech-to-text on its own: in a whole
+sentence the transcriber corrects small slips too.
+
 ### Children's sign-in
 - Each class has an 8-character code.
 - Each child has a 4-digit PIN chosen at random, which the teacher can change.
