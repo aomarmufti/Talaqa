@@ -20,6 +20,9 @@ const PARAMS = {
   vad_silence_threshold_secs: "0.5",
 };
 const CHUNK = 1600; // 100 ms of audio per message
+// The service ends the session ("queue_overflow") if audio comes faster than it is spoken, so audio
+// heard while the line opens is sent afterwards at twice real time, never in one burst. At most 3 s waits.
+const BACKLOG = 30, CATCH_UP_MS = 50;
 const PASS_TTL = 10 * 60_000; // passes last 15 minutes: use one fetched within 10
 
 /** Why the cloud listener stopped: not set up on this backend, or failed this time. */
@@ -71,6 +74,8 @@ const FATAL = new Set([
   "error", "auth_error", "quota_exceeded", "rate_limited", "resource_exhausted", "queue_overflow",
   "session_time_limit_exceeded", "transcriber_error", "input_error", "invalid_request", "chunk_size_exceeded", "unaccepted_terms",
 ]);
+// Of those, the ones that won't clear up in a few minutes: the account is out of credit or the key is refused.
+const ACCOUNT = new Set(["auth_error", "quota_exceeded", "unaccepted_terms"]);
 
 /**
  * Listens in Arabic through the cloud. `onText` gets the phrases locked in so far and the phrase still
@@ -87,7 +92,8 @@ export async function listenCloud(
   let interim = "", live = true, failed = false, started = false;
   let ws: WebSocket | null = null;
   let done: (() => void) | null = null;
-  const queue: Int16Array[] = [];
+  const queue: { pcm: Int16Array; commit: boolean }[] = [];
+  let pump: ReturnType<typeof setInterval> | undefined;
   let buf = new Int16Array(CHUNK), bn = 0;
   // Voice on the line, from the loudness against a running noise floor: lets the page show at once
   // which word is being read, before its text comes back.
@@ -103,22 +109,37 @@ export async function listenCloud(
   };
 
   const emit = () => onText(commits.join(" ").trim(), interim.trim());
-  const fail = (why: CloudFailure) => {
+  const fail = (why: CloudFailure, account = false) => {
     if (failed || (!live && !done)) return;
     failed = true;
     live = false;
-    if (why === "unavailable") restUntil = Date.now() + 5 * 60_000;
+    clearInterval(pump);
+    if (why === "unavailable") restUntil = Date.now() + (account ? 30 : 5) * 60_000;
+    console.warn("[talaqa] cloud listener stopped:", why, account ? "(account)" : "");
     mic?.release();
     try { ws?.close(); } catch { /* closed */ }
     done?.();
     onFail(why);
   };
-  const send = (pcm: Int16Array, commit = false) => {
-    if (ws?.readyState === WebSocket.OPEN && started) {
-      ws.send(JSON.stringify({ message_type: "input_audio_chunk", audio_base_64: base64(pcm), commit, sample_rate: 16000 }));
-    } else queue.push(pcm);
+  const open = () => ws?.readyState === WebSocket.OPEN && started;
+  const put = (pcm: Int16Array, commit: boolean) =>
+    ws!.send(JSON.stringify({ message_type: "input_audio_chunk", audio_base_64: base64(pcm), commit, sample_rate: 16000 }));
+  // Sends what waited while the line opened, one chunk every 50 ms, then live audio goes straight out.
+  const flush = () => {
+    if (pump !== undefined || !queue.length) return;
+    pump = setInterval(() => {
+      if (!open()) return;
+      const x = queue.shift();
+      if (x) put(x.pcm, x.commit);
+      if (!queue.length) { clearInterval(pump); pump = undefined; }
+    }, CATCH_UP_MS);
   };
-  const flush = () => { while (queue.length && ws?.readyState === WebSocket.OPEN) send(queue.shift()!); };
+  const send = (pcm: Int16Array, commit = false) => {
+    if (open() && !queue.length) return put(pcm, commit);
+    queue.push({ pcm, commit });
+    if (!started && queue.length > BACKLOG) queue.shift();
+    if (started) flush();
+  };
 
   // Open the microphone and ask for a pass at the same time; audio waits in a queue until the line is open.
   const passP = takePass(asStudent).then((t) => ({ t }), (e: unknown) => ({ e }));
@@ -156,7 +177,7 @@ export async function listenCloud(
       if (live || done) emit();
       done?.();
     } else if (type === "insufficient_audio_activity") done?.(); // nothing left to transcribe
-    else if (FATAL.has(type)) fail("unavailable");
+    else if (FATAL.has(type)) { console.warn("[talaqa] cloud listener:", type, (m as { error?: string }).error ?? ""); fail("unavailable", ACCOUNT.has(type)); }
   };
   ws.onclose = () => { clearTimeout(opening); if (live) fail("unavailable"); else done?.(); };
 
@@ -166,6 +187,7 @@ export async function listenCloud(
       live = false;
       done = null;
       clearTimeout(opening);
+      clearInterval(pump);
       mic.release();
       try { ws?.close(); } catch { /* closed */ }
     },
@@ -176,11 +198,10 @@ export async function listenCloud(
       // Send what's left and close the last phrase, then wait for its words (at most 2.5 s).
       const pending = !!interim || bn > 0 || queue.length > 0;
       if (!pending || ws?.readyState !== WebSocket.OPEN || !started) { try { ws?.close(); } catch { /* closed */ } return Promise.resolve(); }
-      flush();
       send(buf.slice(0, Math.max(bn, 160)), true);
       return new Promise<void>((res) => {
-        const t = setTimeout(() => done?.(), 2500);
-        done = () => { clearTimeout(t); done = null; try { ws?.close(); } catch { /* closed */ } res(); };
+        const t = setTimeout(() => done?.(), 2500 + queue.length * CATCH_UP_MS);
+        done = () => { clearTimeout(t); clearInterval(pump); done = null; try { ws?.close(); } catch { /* closed */ } res(); };
       });
     },
   };
