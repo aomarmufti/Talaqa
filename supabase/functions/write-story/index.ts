@@ -1,5 +1,6 @@
-// Writes a practice story for a group with Claude. The story is saved "in review":
-// no child sees it until a person has checked the harakat and approved it.
+// Claude as an optional helper for stories: it polishes a teacher's own draft, or drafts one
+// from scratch. Either way the story is saved "in review": no child sees it until a person
+// has checked the harakat and approved it.
 import Anthropic from "npm:@anthropic-ai/sdk@1.20.0";
 import { adminClient, corsHeaders, fail, HttpError, int, json, readJson, requireTeacher, str } from "../_shared/http.ts";
 
@@ -103,8 +104,22 @@ Deno.serve(async (req) => {
     const focus = FOCUS[str(body.focus, 20)] ? str(body.focus, 20) : "other";
     const dialect = DIALECTS[str(body.dialect, 20)] ? str(body.dialect, 20) : "levantine";
     const topic = str(body.topic, 120) || "a day with family";
+    const draft = str(body.draft, 6000);
+    const draftTitle = str(body.title, 120);
 
-    const prompt = `Write one original reading passage.
+    const prompt = draft ? `Polish a teacher's own draft of a reading passage. It is their story: keep its characters, events, order and wording wherever they are already correct, and do not write a different story.
+- Add complete, correct tashkeel, including case endings, to every word.
+- Fix spelling and grammar, and replace any dialect wording in the passage with Modern Standard Arabic.
+- Reading level: ${level} on a 1–23 scale (1 = KG1 emergent reader, 23 = Grade 12). Keep the length close to the draft; simplify only words or sentences well above that level.
+${focus === "other" ? "" : `- Decoding focus: ${FOCUS[focus]}. Where it fits naturally, prefer a word with these sounds, but do not rewrite the story for it.\n`}- Title: ${draftTitle ? `keep the teacher's title, vowelled: ${draftTitle}` : "suggest a short title that fits the story"}.
+- Dialect bridge: list up to 4 words a child who speaks ${DIALECTS[dialect]} Arabic at home would say for ideas in the passage, each with its MSA equivalent (vowelled, as it appears in the passage) and an English gloss.
+- Add 3 short comprehension questions in vowelled MSA.
+- Choose the cover illustration that best fits the story.
+
+The teacher's draft:
+<draft>
+${draft}
+</draft>` : `Write one original reading passage.
 - Reading level: ${level} on a 1–23 scale (1 = KG1 emergent reader, 23 = Grade 12). Aim for about ${Math.round(12 + level * 4.5)} words, with vocabulary and sentence length suited to that level.
 - Topic: ${topic}
 - Decoding focus: ${FOCUS[focus]}. Use several words with these sounds, including at least two natural minimal-pair contrasts where possible.
@@ -143,8 +158,8 @@ Deno.serve(async (req) => {
       title: story.title,
       body: story.passage,
       level,
-      band_en: "Practice story",
-      band_ar: "قصة تدريب",
+      band_en: draft ? "Class story" : "Practice story",
+      band_ar: draft ? "قصة الصف" : "قصة تدريب",
       cover: story.cover,
       benchmark_wcpm: Math.round(20 + level * 5),
       status: "in_review",

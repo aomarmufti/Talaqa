@@ -2,7 +2,7 @@
   "name": "talaqa",
   "private": true,
   "version": "1.0.0",
-  "description": "Talaqa: an Arabic read-aloud coach for children and their teachers.",
+  "description": "Talaqa: an AI Arabic reading buddy for children, young people and their teachers.",
   "type": "module",
   "scripts": {
     "dev": "vite",
