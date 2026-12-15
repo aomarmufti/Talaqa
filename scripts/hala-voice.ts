@@ -10,9 +10,9 @@
 // website and pick her with use). Recordings are static files; the app plays them and uses the device's own voice for
 // anything without one (stories teachers write, for now).
 //
-// Hala is a new, designed voice. She is modelled on the way a real girl of about seven speaks
-// (pitch near 290 Hz, unhurried careful Fusha), but she is nobody's copy: no real child's
-// voice is cloned.
+// Hala is a new, designed voice: a bright young woman reading careful Fusha, unhurried, like a
+// kind storyteller. ElevenLabs doesn't design children's voices, and no real person's voice is
+// cloned. The voice in use was designed on elevenlabs.io from HALA_DESCRIPTION.
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -29,11 +29,10 @@ const API = "https://api.elevenlabs.io";
 const MODEL = "eleven_multilingual_v2";
 
 export const HALA_DESCRIPTION =
-  "A bright, gentle Moroccan girl of about seven, reading a children's story aloud in clear Modern Standard " +
-  "Arabic (fusha), pronouncing every vowel. A high, light child's voice with a natural, unforced pitch, " +
-  "soft at the ends of phrases. She reads at an unhurried, careful pace with small thoughtful pauses " +
-  "between phrases: warm, curious and quietly confident, smiling as she reads. Clean, close-microphone " +
-  "studio recording with no background noise or music.";
+  "A warm, bright young Moroccan woman in her twenties, reading a children's story aloud in clear Modern " +
+  "Standard Arabic (fusha), pronouncing every vowel. A light, gentle, friendly voice with a smile in it. " +
+  "She reads at an unhurried, careful pace with small pauses between phrases, like a kind storyteller " +
+  "reading to a class. Clean, close-microphone studio recording with no background noise or music.";
 
 const PREVIEW_TEXT = DEMO_BOOKS[1].body;
 

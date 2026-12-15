@@ -53,9 +53,9 @@ legacy/           the original single-file prototype, kept for reference
 
 ### Hala's voice
 Hala, the demo reader, also reads stories aloud ("Listen first") and says a word when a child taps it.
-Her voice is a new, designed ElevenLabs voice modelled on how a girl of about seven reads Fusha: high
-and light (around 290 Hz), unhurried, with small pauses between phrases. It is not a copy of any real
-child's voice.
+Her voice is a new, designed ElevenLabs voice: a bright young woman reading careful Fusha, light
+(around 240 Hz) and unhurried, with small pauses between phrases. It is not a copy of anyone's voice.
+ElevenLabs doesn't design children's voices, so Hala sounds like a friendly older reader.
 
 The recordings are static files in `public/voice/hala/` (an MP3 per story plus `manifest.json`, which
 says when each word starts and ends). Each recording is found by the story's text, so library stories
