@@ -1,0 +1,9 @@
+# Supabase CLI settings. Both functions check the caller themselves
+# (a teacher's sign-in or a child's session token), so the gateway's JWT check is off.
+project_id = "talaqa"
+
+[functions.student]
+verify_jwt = false
+
+[functions.write-story]
+verify_jwt = false
