@@ -26,7 +26,7 @@ touches is checked by a person before a child sees it.
 src/
   landing/        landing page
   app/            router (main.ts), reader, teacher views, join, auth, privacy
-  lib/            api client, i18n, speech, shared content and icons
+  lib/            api client, i18n, speech, Hala's recorded voice, shared content and icons
   styles/
 supabase/
   migrations/     schema, RLS policies, triggers, library stories
@@ -46,6 +46,27 @@ legacy/           the original single-file prototype, kept for reference
    is what gets saved. Children can't write to the database directly.
 4. Teachers can mark any slip as "Not a mistake". A database trigger recomputes accuracy and words
    a minute. Teachers can change only those marks, never the transcript or the timing.
+
+### Hala's voice
+Hala, the demo reader, also reads stories aloud ("Listen first") and says a word when a child taps it.
+Her voice is a new, designed ElevenLabs voice modelled on how a girl of about seven reads Fusha: high
+and light (around 290 Hz), unhurried, with small pauses between phrases. It is not a copy of any real
+child's voice.
+
+The recordings are static files in `public/voice/hala/` (an MP3 per story plus `manifest.json`, which
+says when each word starts and ends). Each recording is found by the story's text, so library stories
+get Hala's voice in class too. Anything without a recording, such as a story a teacher wrote, uses the
+device's own Arabic voice, as before.
+
+To make or remake them you need an ElevenLabs API key with the **Text to Speech**, **Voices** and
+**Voice Generation** permissions, and Node 22.18 or later (it runs the TypeScript directly):
+```bash
+export ELEVENLABS_API_KEY=...            # Node's fetch also needs NODE_USE_ENV_PROXY=1 behind a proxy
+node scripts/hala-voice.ts design        # three previews in voice-previews/; listen to them
+node scripts/hala-voice.ts create <generated_voice_id>
+node scripts/hala-voice.ts render        # records the demo and library stories; commit public/voice/hala/
+```
+Run `render` again after changing a demo or library story: it records only what changed and removes the rest.
 
 ### Children's sign-in
 - Each class has an 8-character code.

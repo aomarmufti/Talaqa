@@ -1,4 +1,5 @@
 import { L } from "./i18n.ts";
+import { stopHala } from "./hala.ts";
 import { toast, wait } from "./util.ts";
 
 /* ---------- Text to speech: the device's Arabic voice ---------- */
@@ -45,7 +46,9 @@ export function say(text: string, o: { pitch?: number; rate?: number } = {}): Pr
   });
 }
 
+/** Stops the device's voice and Hala's recordings. */
 export function stopSpeaking(): void {
+  stopHala();
   if (hasTTS) speechSynthesis.cancel();
 }
 

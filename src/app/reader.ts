@@ -2,16 +2,18 @@
 // Two modes: "student" reads with the microphone and saves to the teacher; "demo" adds a scripted
 // demo reader (Hala) and saves nothing.
 import {
-  align, PUNCT, readOutcome, scoreOps, stripDiacritics, tokenizePassage, tokenizeTranscript,
+  align, norm, PUNCT, readOutcome, scoreOps, stripDiacritics, tokenizePassage, tokenizeTranscript,
   type ErrorCategory, type ReadError, type ReadScore, type Token,
 } from "../../supabase/functions/_shared/scoring.ts";
 import { ApiError, studentApi, type ShelfBook, type StudentHome } from "../lib/api.ts";
 import { cover, I, PAIRS, SYM } from "../lib/content.ts";
 import { ARW, getLang, L } from "../lib/i18n.ts";
 import { earsReady, earsSupported, listenOnDevice, loadEars, preloadEars, primeAudio, type EarsListener } from "../lib/ears.ts";
+import { halaClip, playHala, preloadHala, type HalaClip } from "../lib/hala.ts";
 import { ensureVoice, frameBlocksMic, listen, micMessage, micProblem, noVoiceMsg, say, speakWord, stopSpeaking, type Listener, type MicProblem } from "../lib/speech.ts";
 import { $, bidi, esc, reduced, toast, wait } from "../lib/util.ts";
 import { DEMO_BOOKS, DEMO_KID, type DemoBook } from "./demo-data.ts";
+import { buildSimScript, passageSegments, simSegments } from "./sim.ts";
 import { fmtTime, liveStates, wordsHtml, type WordState } from "./words.ts";
 import { closeModal, openModal } from "./ui.ts";
 
@@ -200,10 +202,38 @@ function loadBook(p: ShelfBook): void {
   R.lastStates = null;
   R.result = null;
   R.notice = null;
+  findHala(p, R.tokens);
+}
+
+/* ---------------- Hala's recorded voice (lib/hala.ts), when this book has one ---------------- */
+// Looked up when the book opens, so a tap can start the audio straight away (iOS needs that).
+interface HalaBook { book: ShelfBook; passage: Promise<HalaClip | null>; sim: Promise<HalaClip | null>; ready: { passage?: HalaClip | null; sim?: HalaClip | null } }
+let hala: HalaBook | null = null;
+function findHala(book: ShelfBook, tokens: Token[]): void {
+  preloadHala();
+  const sim = (book as DemoBook).sim ? simSegments(buildSimScript(book as DemoBook, tokens).evts) : [];
+  const h: HalaBook = { book, passage: halaClip(passageSegments(tokens)), sim: halaClip(sim), ready: {} };
+  void h.passage.then((c) => (h.ready.passage = c));
+  void h.sim.then((c) => (h.ready.sim = c));
+  hala = h;
+}
+async function halaFor(kind: "passage" | "sim"): Promise<HalaClip | null> {
+  if (!R?.book || hala?.book !== R.book) return null;
+  return hala.ready[kind] !== undefined ? hala.ready[kind]! : hala[kind];
+}
+/** Says one word: in Hala's voice when the open book's recording has it, otherwise the device's. */
+function sayWord(w: string): void {
+  const c = hala?.book === R?.book ? hala?.ready.passage : null;
+  const n = norm(w);
+  const k = c && R ? R.tokens.findIndex((t) => t.n === n) : -1;
+  if (!c || k < 0) return speakWord(w);
+  stopSpeaking();
+  const [a, b] = c.times[k];
+  playHala(c, { from: Math.max(0, a - 0.03), to: b + 0.06 });
 }
 
 /* ---------------- listen first: a model reading, phrase by phrase ---------------- */
-let listenRun = 0, listening = false;
+let listenRun = 0, listening = false, stopHalaListen: (() => void) | null = null;
 function phrasesOf(toks: Token[]): number[][] {
   const out: number[][] = [];
   let cur: number[] = [];
@@ -215,6 +245,8 @@ function stopListen(): void {
   if (!listening) return;
   listenRun++;
   listening = false;
+  stopHalaListen?.();
+  stopHalaListen = null;
   stopSpeaking();
   document.querySelectorAll("#passage .w.cur").forEach((e) => e.classList.remove("cur"));
   document.querySelector(".tg.lf")?.classList.remove("on");
@@ -225,6 +257,22 @@ async function listenFirst(): Promise<void> {
   const run = ++listenRun;
   listening = true;
   document.querySelector(".tg.lf")?.classList.add("on");
+  const clip = R.sound ? await halaFor("passage") : null;
+  if (clip && run === listenRun) {
+    // Hala reads the whole story; the word she is saying lights up.
+    const words = () => document.querySelectorAll("#passage .w");
+    let cur = -1;
+    const p = playHala(clip, {
+      onTime: (t) => {
+        let k = cur;
+        while (k + 1 < clip.times.length && clip.times[k + 1][0] <= t + 0.05) k++;
+        if (k !== cur) { cur = k; words().forEach((e, i) => e.classList.toggle("cur", i === k)); }
+      },
+    });
+    stopHalaListen = p.stop;
+    if (await p.done || run !== listenRun) { if (run === listenRun) stopListen(); return; }
+    // The recording couldn't play: read with the device's voice instead.
+  }
   const ph = phrasesOf(R.tokens);
   const mark = (i: number) => document.querySelectorAll("#passage .w").forEach((e, k) => e.classList.toggle("cur", !!ph[i] && ph[i].includes(k)));
   if (await ensureVoice()) {
@@ -320,33 +368,13 @@ function updateSaveStatus(): void {
 }
 
 /* ---------------- demo reader (scripted) ---------------- */
-function buildSimScript(p: DemoBook, tokens: Token[]) {
-  const evts: { t: number; w: string; s: string }[] = [];
-  let t = 0.6;
-  const base = 60 / p.pace, used = new Set<string>();
-  let seed = p.level * 97 + 7;
-  const rnd = () => { seed |= 0; seed = (seed + 0x6d2b79f5) | 0; let x = Math.imul(seed ^ (seed >>> 15), 1 | seed); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
-  for (const tok of tokens) {
-    const mod = !used.has(tok.n) && p.sim[tok.n] ? p.sim[tok.n] : null;
-    if (mod) used.add(tok.n);
-    const step = base * (0.75 + rnd() * 0.5);
-    if (mod?.omit) { t += base * 0.3; continue; }
-    if (mod) t += 0.5 + rnd() * 0.8;
-    if (mod?.selfcorrect) { t += step; evts.push({ t, w: mod.selfcorrect, s: mod.scSay ?? mod.selfcorrect }); t += 0.7; }
-    t += step;
-    const clean = tok.disp.replace(PUNCT, "");
-    evts.push({ t, w: mod?.sub ? mod.sub : stripDiacritics(clean), s: mod?.sub ? mod.say ?? mod.sub : clean });
-    if (mod?.repeat) { t += step * 0.8; evts.push({ t, w: stripDiacritics(clean), s: clean }); }
-  }
-  return { evts, end: t + 0.5 };
-}
-
 async function runSim(): Promise<void> {
   if (!R || !R.book) return;
   const book = R.book as DemoBook;
   if (!book.sim) return;
   R.notice = null;
-  const voiced = R.sound && "speechSynthesis" in window && (await ensureVoice());
+  const clip = R.sound ? await halaFor("sim") : null;
+  const voiced = !!clip || (R.sound && "speechSynthesis" in window && (await ensureVoice()));
   if (R.sound && !voiced) R.notice = L("This device has no Arabic voice, so the demo reader is silent. Open the page in Microsoft Edge, or on a Mac or iPad, to hear her.", "لا يوجد صوت عربي على هذا الجهاز، لذلك تقرأ القارئة التجريبية بصمت. افتح الصفحة في Microsoft Edge أو على جهاز Mac أو iPad لتسمعها.");
   startSession("sim");
   const my = session!, { evts, end } = buildSimScript(book, R.tokens);
@@ -357,9 +385,21 @@ async function runSim(): Promise<void> {
     my.simTime = evts[k].t;
     onTranscript();
   };
-  if (voiced) {
+  let from = 0;
+  if (clip) {
+    // Hala's recording of this read: each word appears as she says it.
+    let k = -1;
+    const p = playHala(clip, { onTime: (t) => { while (k + 1 < evts.length && clip.times[k + 1][0] <= t + 0.05) show(++k); } });
+    await p.done;
+    if (session !== my) return;
+    // If the recording couldn't play to the end, the device's voice (or the silent read) carries on.
+    from = k + 1;
+  }
+  if (from >= evts.length) {
+    // Hala read it all.
+  } else if (voiced && R?.sound && (!clip || (await ensureVoice()))) {
     stopSpeaking();
-    for (let k = 0; k < evts.length; k++) {
+    for (let k = from; k < evts.length; k++) {
       if (session !== my) return;
       show(k);
       await say(evts[k].s);
@@ -367,12 +407,12 @@ async function runSim(): Promise<void> {
       await wait(k + 1 < evts.length ? Math.min(950, Math.max(40, (evts[k + 1].t - evts[k].t - 0.6) * 420)) : 0);
     }
   } else {
-    const SPEED = 1.6, startWall = performance.now();
+    const SPEED = 1.6, startWall = performance.now(), t0 = from ? evts[from].t - 0.6 : 0;
     clearInterval(my.timerId);
-    my.timerId = setInterval(() => { if (session !== my) return; my.simTime = Math.min(end, ((performance.now() - startWall) / 1000) * SPEED); const t = $("timer"); if (t) t.textContent = fmtTime(my.simTime); }, 120);
+    my.timerId = setInterval(() => { if (session !== my) return; my.simTime = Math.min(end, t0 + ((performance.now() - startWall) / 1000) * SPEED); const t = $("timer"); if (t) t.textContent = fmtTime(my.simTime); }, 120);
     await new Promise<void>((res) => {
-      evts.forEach((e, k) => my.timeouts.push(setTimeout(() => { if (session === my) show(k); }, (e.t / SPEED) * 1000)));
-      my.timeouts.push(setTimeout(res, (end / SPEED) * 1000 + 50));
+      evts.forEach((e, k) => { if (k >= from) my.timeouts.push(setTimeout(() => { if (session === my) show(k); }, ((e.t - t0) / SPEED) * 1000)); });
+      my.timeouts.push(setTimeout(res, ((end - t0) / SPEED) * 1000 + 50));
     });
   }
   if (session !== my) return;
@@ -605,9 +645,9 @@ export const readerActions: Record<string, (a: HTMLElement) => void> = {
     const t = R.tokens[Number(a.dataset.k)];
     if (!t) return;
     a.classList.remove("said"); void a.offsetWidth; a.classList.add("said");
-    speakWord(t.disp.replace(PUNCT, ""));
+    sayWord(t.disp.replace(PUNCT, ""));
   },
-  sayw: (a) => speakWord(a.dataset.w ?? ""),
+  sayw: (a) => sayWord(a.dataset.w ?? ""),
   retrySave: () => { if (R?.result) void saveRead(R.result); },
   signout: () => { const f = R?.onSignOut; stopAll(); closeModal(); f?.(); },
 };
