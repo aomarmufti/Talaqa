@@ -5,8 +5,13 @@ import { esc } from "../lib/util.ts";
 
 export interface WordState { cls: string; tip?: string }
 
-/** States while a child is reading: highlights words up to where they are, never jumping ahead. */
-export function liveStates(tokens: Token[], ops: Op[]): WordState[] {
+/**
+ * States while a child is reading: each word turns green when heard right and red when misread,
+ * up to where the reader is, never jumping ahead. `tentHi` is the index of the recogniser's last,
+ * still-changing word: a match there turns green at once, but a mismatch waits until it settles,
+ * since it is often a half-heard word.
+ */
+export function liveStates(tokens: Token[], ops: Op[], tentHi = Infinity): WordState[] {
   const st: WordState[] = tokens.map(() => ({ cls: "" }));
   let lastRef = -1, gap = 0;
   for (const o of ops) {
@@ -15,9 +20,11 @@ export function liveStates(tokens: Token[], ops: Op[]): WordState[] {
   }
   for (const o of ops) {
     if (o.type === "ins" || o.type === "nr" || o.k > lastRef) continue;
-    st[o.k] = o.type === "ok" ? { cls: "done" } : o.type === "sub" ? { cls: "done mis" } : { cls: "done omit" };
+    st[o.k] = o.type === "ok" ? { cls: "done ok" }
+      : o.type === "sub" ? (o.hi >= tentHi ? { cls: "" } : { cls: "done bad", tip: L(`Heard: ${o.hyp}`, `سُمعت: ${o.hyp}`) })
+      : { cls: "done omit", tip: L("Skipped", "متروكة") };
   }
-  if (lastRef >= 0) st[lastRef] = { cls: st[lastRef].cls.includes("mis") ? "cur mis" : "cur" };
+  if (lastRef >= 0) st[lastRef].cls = (st[lastRef].cls + " cur").trim();
   return st;
 }
 

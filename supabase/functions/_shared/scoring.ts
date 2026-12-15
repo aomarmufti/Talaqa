@@ -35,7 +35,7 @@ export interface Token {
 }
 
 export type Op =
-  | { type: "ok" | "sub"; ref: Token; k: number; hyp: string }
+  | { type: "ok" | "sub"; ref: Token; k: number; hyp: string; /** Index of the heard word. */ hi: number }
   | { type: "omit" | "nr"; ref: Token; k: number }
   | { type: "ins"; hyp: string; kind?: "repetition" | "self-correction" | "extra word" };
 
@@ -149,12 +149,17 @@ export function align(ref: Token[], hyp: string[]): Op[] {
       B[i][j] = b;
     }
   }
+  // Same total cost, earliest finish: when the heard words fit equally well ending at several places
+  // (a repeated word: سالم … سالم), take the copy the reader is at, not a later one.
+  let end = n;
+  for (let i = n - 1; i >= 0; i--) if (D[i][m] + (n - i) <= D[end][m] + (n - end) + 1e-9) end = i;
   const ops: Op[] = [];
-  let i = n, j = m;
+  for (let k = n; k > end; k--) ops.push({ type: "omit", ref: ref[k - 1], k: k - 1 });
+  let i = end, j = m;
   while (i > 0 || j > 0) {
     const b = B[i][j];
     if (i > 0 && j > 0 && b === 0) {
-      ops.push({ type: ref[i - 1].n === hyp[j - 1] ? "ok" : "sub", ref: ref[i - 1], k: i - 1, hyp: hyp[j - 1] });
+      ops.push({ type: ref[i - 1].n === hyp[j - 1] ? "ok" : "sub", ref: ref[i - 1], k: i - 1, hyp: hyp[j - 1], hi: j - 1 });
       i--; j--;
     } else if (i > 0 && (j === 0 || b === 1)) {
       ops.push({ type: "omit", ref: ref[i - 1], k: i - 1 });

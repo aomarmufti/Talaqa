@@ -108,3 +108,21 @@ describe("bands and overrules", () => {
     expect(a.wcpm).toBeCloseTo(18);
   });
 });
+
+describe("repeated words", () => {
+  const CAT = "عِنْدِي قِطَّةٌ صَغِيرَةٌ. اسْمُهَا لُولُو. لَوْنُهَا أَبْيَضُ. تُحِبُّ لُولُو الْحَلِيبَ. تَنَامُ لُولُو عَلَى سَرِيرِي.";
+
+  it("matches a repeated word to the copy the reader is at, not a later one", () => {
+    const r = scoreRead(CAT, "عندي قطه صغيره اسمها لولو", 10);
+    expect(r.reached).toBe(5);
+    expect(r.correct).toBe(5);
+    expect(r.errors).toEqual([]);
+  });
+
+  it("gives each matched word the index of the word heard", () => {
+    const tokens = tokenizePassage(CAT);
+    const ops = align(tokens, tokenizeTranscript("عندي قطه سغيره"));
+    const matched = ops.filter((o) => o.type === "ok" || o.type === "sub");
+    expect(matched.map((o) => ("hi" in o ? o.hi : -1))).toEqual([0, 1, 2]);
+  });
+});

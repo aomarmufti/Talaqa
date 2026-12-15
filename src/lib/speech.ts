@@ -66,11 +66,17 @@ interface SR {
   onresult: ((e: SREvent) => void) | null;
   onerror: ((e: { error: string }) => void) | null;
   onend: (() => void) | null;
+  processLocally?: boolean;
   start(): void; stop(): void;
 }
-const SRCtor: (new () => SR) | undefined =
-  (window as unknown as { SpeechRecognition?: new () => SR }).SpeechRecognition ??
-  (window as unknown as { webkitSpeechRecognition?: new () => SR }).webkitSpeechRecognition;
+interface SRClass {
+  new (): SR;
+  /** Chrome: whether an on-device model for these languages is installed. */
+  available?(o: { langs: string[]; processLocally: boolean }): Promise<string>;
+}
+const SRCtor: SRClass | undefined =
+  (window as unknown as { SpeechRecognition?: SRClass }).SpeechRecognition ??
+  (window as unknown as { webkitSpeechRecognition?: SRClass }).webkitSpeechRecognition;
 
 export type MicProblem = "browser" | "frame" | "denied" | "error";
 
@@ -91,34 +97,52 @@ export interface Listener {
  * Listens continuously in Arabic. `onText` gets everything committed so far plus the interim guess.
  * Restarts after the recogniser's own pauses until stop() is called.
  */
-export function listen(onText: (committed: string, interim: string, isFinal: boolean) => void, onProblem: (p: MicProblem) => void): Listener {
-  const rec = new SRCtor!();
+export function listen(onText: (committed: string, interim: string) => void, onProblem: (p: MicProblem) => void): Listener {
+  const Ctor = SRCtor!;
+  const rec = new Ctor();
   rec.lang = "ar-SA";
   rec.continuous = true;
   rec.interimResults = true;
   rec.maxAlternatives = 1;
-  let committed = "";
+  // Text from earlier runs: Chrome ends a run after a pause and we start a new one.
+  let committed = "", fin = "", interim = "";
   let active = true;
   rec.onresult = (ev) => {
-    let fin = "", interim = "";
-    for (let i = ev.resultIndex; i < ev.results.length; i++) {
+    if (!active) return;
+    // Rebuild from every result in this run: earlier results can still be interim, and dropping them loses words.
+    fin = ""; interim = "";
+    for (let i = 0; i < ev.results.length; i++) {
       const r = ev.results[i];
       if (r.isFinal) fin += r[0].transcript + " ";
       else interim += r[0].transcript + " ";
     }
-    if (fin) committed = (committed + " " + fin).trim();
-    onText(committed, interim.trim(), !!fin);
+    onText((committed + " " + fin).trim(), interim.trim());
   };
   rec.onerror = (e) => {
     if (e.error === "not-allowed" || e.error === "service-not-allowed") { active = false; onProblem("denied"); }
   };
-  rec.onend = () => { if (active) { try { rec.start(); } catch { /* already started */ } } };
-  try {
-    rec.start();
-  } catch {
-    active = false;
-    setTimeout(() => onProblem("frame"));
-  }
+  rec.onend = () => {
+    if (!active) return;
+    // Keep what this run heard, including words it never finalised, and listen again at once.
+    committed = (committed + " " + fin + " " + interim).trim();
+    fin = ""; interim = "";
+    onText(committed, "");
+    try { rec.start(); } catch { /* already started */ }
+  };
+  // Chrome's on-device Arabic model, where installed, answers faster than the server. Never wait long to find out.
+  const local: Promise<string> = Ctor.available
+    ? Promise.race([Ctor.available({ langs: ["ar-SA"], processLocally: true }).catch(() => ""), wait(250).then(() => "")])
+    : Promise.resolve("");
+  void local.then((st) => {
+    if (!active) return;
+    if (st === "available") { try { rec.processLocally = true; } catch { /* unsupported */ } }
+    try {
+      rec.start();
+    } catch {
+      active = false;
+      onProblem("frame");
+    }
+  });
   return {
     stop() {
       active = false;

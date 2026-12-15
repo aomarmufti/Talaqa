@@ -260,7 +260,9 @@ function onTranscript(): void {
   const h = $("heardTxt");
   if (h) h.textContent = text;
   const hyp = tokenizeTranscript(text);
-  if (hyp.length) renderWords(liveStates(R.tokens, align(R.tokens, hyp)));
+  // Only the microphone's trailing word is still changing; the demo reader's words are already whole.
+  const tent = session.mode === "live" && session.interim ? hyp.length - 1 : Infinity;
+  if (hyp.length) renderWords(liveStates(R.tokens, align(R.tokens, hyp), tent));
 }
 
 function stopSession(silent: boolean): void {
@@ -383,16 +385,20 @@ function runLive(): void {
   R.notice = null;
   startSession("live");
   const my = session!;
+  let ending = false;
   my.rec = listen(
-    (committed, interim, isFinal) => {
+    (committed, interim) => {
       if (session !== my || !R) return;
       my.finalText = committed;
       my.interim = interim;
       onTranscript();
-      // Finish by itself once the last word of the story is heard.
+      // Last word reached and read right: finish now rather than wait for the recogniser to settle.
       const ops = align(R.tokens, tokenizeTranscript(committed + " " + interim));
       const last = [...ops].reverse().find((o) => o.type === "ok" || o.type === "sub");
-      if (isFinal && last && "k" in last && last.k === R.tokens.length - 1) setTimeout(() => { if (session === my) stopSession(false); }, 400);
+      if (!ending && last && "k" in last && last.k === R.tokens.length - 1 && (last.type === "ok" || !interim)) {
+        ending = true;
+        setTimeout(() => { if (session === my) stopSession(false); }, 350);
+      }
     },
     (p) => { if (session === my) { stopSession(true); setScreen("read"); showMicProblem(p); } },
   );
