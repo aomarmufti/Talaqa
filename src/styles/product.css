@@ -1,0 +1,123 @@
+/* Styles for screens that exist only in the real product (auth, join, roster, library, settings). */
+
+/* ---------- layout ---------- */
+#view{min-height:calc(100vh - 140px)}
+.topr{display:flex;align-items:center;gap:8px}
+.stage.full{min-height:calc(100vh - 61px);padding:0;display:block;background:var(--cream)}
+.scr.solo{height:auto;min-height:calc(100vh - 61px);border-radius:0;max-width:1100px;margin:0 auto}
+.tch.narrow{max-width:760px}
+.h1{font-size:clamp(26px,3vw,34px);line-height:1.25;margin:6px 0 4px;font-weight:700}
+.prose h2{font-size:18px;margin:22px 0 6px}
+.prose ul{padding-inline-start:20px;margin:0;color:var(--ink-2)}
+.prose li{margin:6px 0}
+
+/* teacher bar and tabs */
+.tbar{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:18px}
+.tbar select{min-width:180px;font-weight:600}
+.cname{font-size:18px}
+.tabs{display:flex;gap:2px;background:rgba(30,26,51,.06);padding:4px;border-radius:999px;flex-wrap:wrap}
+.tabs a,.tabs button{padding:8px 16px;border-radius:999px;font-weight:500;color:var(--ink-2);text-decoration:none;min-height:40px;display:inline-flex;align-items:center;gap:6px}
+.tabs a:hover,.tabs button:hover{color:var(--ink)}
+.tabs [aria-current="true"]{background:var(--paper);color:var(--ink);box-shadow:0 2px 8px rgba(30,26,51,.12)}
+.tabs.sub{display:inline-flex;margin:0 0 18px}
+.badge{display:inline-grid;place-items:center;min-width:22px;height:22px;padding:0 6px;border-radius:999px;background:var(--sun);color:#fff;font-size:12px;font-weight:600}
+.badge.muted{background:var(--line);color:var(--ink-2)}
+
+/* ---------- auth and join ---------- */
+.authwrap,.joinwrap{display:grid;place-items:center;padding:40px 16px 60px}
+.joinwrap{min-height:calc(100vh - 61px);background:var(--sun);margin-bottom:-1px}
+.panel.auth,.panel.join{width:min(460px,100%);padding:30px 28px;box-shadow:0 30px 70px -40px rgba(30,26,51,.5);position:relative}
+.panel.join{width:min(560px,100%);text-align:center}
+.panel.join .back{position:absolute;top:16px;inset-inline-start:16px}
+.brand.big .mk{width:56px;height:56px;border-radius:17px;font-size:32px;margin-bottom:6px}
+.panel.join .brand.big{justify-content:center}
+.panel.auth .meta{font-size:14px;color:var(--ink-2);margin:16px 0 0}
+.panel.auth a:not(.btn),.prose a{color:var(--sky)}
+.panel.join a:not(.btn){color:var(--ink-2);font-size:14px}
+.panel a.btn{text-decoration:none;color:var(--ink)}
+.panel a.btn.dark,.panel a.btn.sun{color:#fff}
+.codein{font:700 28px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.2em;text-align:center;text-transform:uppercase;padding:16px;border-radius:18px}
+.panel.join .go{justify-content:center}
+.panel.join .kids{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:12px;margin-top:16px;max-width:none}
+.kidbtn{display:flex;flex-direction:column;align-items:center;gap:8px;padding:14px 8px;border-radius:20px;background:var(--cream);transition:transform .2s var(--ease),background .2s}
+.kidbtn:hover{transform:translateY(-2px);background:var(--sun-soft)}
+.kidbtn .face{width:56px;height:56px;font-size:26px}
+.kidbtn b{font-size:16px}
+.pindots{display:flex;justify-content:center;gap:14px;margin:18px 0}
+.pindots i{width:18px;height:18px;border-radius:50%;border:2px solid var(--ink-3);transition:background .15s,border-color .15s}
+.pindots i.on{background:var(--sun);border-color:var(--sun)}
+.pinpad{display:grid;grid-template-columns:repeat(3,76px);gap:12px;justify-content:center}
+.pinpad button{height:64px;border-radius:20px;background:var(--cream);font-size:26px;font-weight:600}
+.pinpad button:hover{background:var(--sun-soft)}
+.pinpad button:active{transform:scale(.96)}
+.pinpad button[disabled]{opacity:.5}
+
+/* ---------- forms ---------- */
+.stack{display:flex;flex-direction:column;gap:12px;margin-top:12px}
+.stack label{display:flex;flex-direction:column;gap:5px;font-size:14px;color:var(--ink-2);font-weight:500}
+.stack .btn{justify-content:center}
+.two-col{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+textarea{font:inherit;font-size:16px;color:var(--ink);background:var(--paper);border:1.5px solid var(--line);border-radius:14px;padding:10px 12px;resize:vertical;width:100%}
+textarea:focus-visible{outline:3px solid var(--sky);outline-offset:2px}
+.page-in{font:500 22px/2 var(--ar)}
+.gt-in{font:700 24px/1.5 var(--ar)}
+label.check{flex-direction:row;align-items:flex-start;gap:10px;font-weight:400;color:var(--ink);font-size:14px;line-height:1.45}
+label.check input{min-height:0;width:20px;height:20px;flex:none;margin:1px 0 0;accent-color:var(--sun)}
+label.check.strong{background:var(--honey-soft);padding:12px;border-radius:14px;margin-top:12px;font-weight:500}
+label.check small{color:var(--ink-3)}
+.checks{display:flex;flex-direction:column;gap:8px;max-height:280px;overflow:auto;padding:2px}
+.checks label.check{display:flex}
+
+/* ---------- feedback ---------- */
+.notice.err{background:var(--rose-soft);color:#8A1526}
+.notice.ok{background:var(--mint-soft);color:#0B6A46}
+.panel .notice,.authwrap .notice,.joinwrap .notice{margin:10px 0 0}
+.spin.dark{border-color:var(--ink);border-right-color:transparent}
+.empty{text-align:center;padding:40px 22px}
+.empty .sub{max-width:460px;margin-inline:auto}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:500;background:var(--sun-soft);color:var(--sun-deep)}
+
+/* ---------- roster, library, settings ---------- */
+code.pin,.code{font:700 15px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.12em;background:var(--cream);padding:5px 8px;border-radius:8px}
+.pin.big{font-size:24px;padding:10px 14px}
+.acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.btn.danger{color:var(--rose);box-shadow:inset 0 0 0 1.5px var(--rose-soft)}
+.btn.danger:hover{background:var(--rose);color:#fff}
+.btn[disabled],button[disabled]{opacity:.55;cursor:not-allowed}
+.shelf.lib{padding:0;grid-template-columns:repeat(auto-fill,minmax(180px,1fr))}
+.shelf.lib .chip{margin:0}
+
+/* ---------- drawer additions ---------- */
+.drawer{visibility:hidden;transition:transform .45s var(--ease),visibility 0s .45s}
+.drawer.on{visibility:visible;transition:transform .45s var(--ease)}
+.heardlog{margin-top:12px;font-size:14px;color:var(--ink-2)}
+.heardlog summary{cursor:pointer;font-weight:500}
+.heardlog p{font:18px/1.9 var(--ar);color:var(--ink);background:var(--paper);border-radius:14px;padding:10px 14px}
+.readpick{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px}
+.chipbtn{padding:6px 12px;border-radius:999px;font-size:13px;background:var(--paper);box-shadow:inset 0 0 0 1.5px var(--line)}
+.chipbtn.on{background:var(--ink);color:#fff;box-shadow:none}
+
+/* ---------- login cards ---------- */
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px;margin-top:14px}
+.lcard{border:1.5px dashed var(--ink-3);border-radius:18px;padding:14px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:2px;break-inside:avoid}
+.lcard b{font-size:18px}
+.lcard span[lang="ar"]{font-size:20px}
+.lcard dl{display:grid;grid-template-columns:auto auto;gap:2px 10px;margin:8px 0 0;font-size:13px}
+.lcard dt{color:var(--ink-2)}
+.lcard dd{margin:0;font:700 15px ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.1em}
+
+button.pill{cursor:pointer}
+
+@media (max-width:640px){
+  .two-col{grid-template-columns:1fr}
+  .pinpad{grid-template-columns:repeat(3,68px)}
+  .tbar{gap:10px}
+}
+
+@media print{
+  .top,footer,.drawer,.drawer-bg,#view,.toast,.tip,.modal .bar{display:none!important}
+  body{background:#fff}
+  .modal.on{position:static;display:block;background:none;padding:0}
+  .modal .sheet{box-shadow:none;width:100%;padding:0}
+  .lcard{border-color:#000}
+}

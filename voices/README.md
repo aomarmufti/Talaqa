@@ -1,5 +1,7 @@
 # Recorded voices for the reading buddies
 
+This is for the single-file prototype in `legacy/prototype.html`, not yet the app in `src/`.
+
 Talaqa's reading buddies (Salma, Omar and Ms Huda) can speak in a recorded human voice instead of the
 device's voice. The plan is an adult voice actor who performs child voices, as Arabic cartoon dubbing does.
 No child is recorded.
@@ -36,14 +38,20 @@ Ask for these in the contract. This is a checklist to discuss, not legal advice:
 
    It reports any file names that don't match a line, and how many lines are still unrecorded.
    Each clip is listed with the text it was recorded from.
-3. Open the app from a web server (`./start.sh` or GitHub Pages). Opened as a file, browsers don't let it load
-   the recordings, so it uses the device's voice instead.
+3. Serve the repository and open the prototype from the server. Opened as a file, browsers don't let it load the
+   recordings, so it uses the device's voice instead:
+
+   ```bash
+   python3 -m http.server 8000
+   ```
+
+   Then open http://localhost:8000/legacy/prototype.html.
 
 Any line without a recording is still read by the device's voice, so a partial set works too.
 
 ## When the stories change
 
-Run `node tools/voice-lines.mjs` after editing the stories or questions in `index.html`. It rewrites
+Run `node tools/voice-lines.mjs` after editing the stories or questions in `legacy/prototype.html`. It rewrites
 `lines.json` and `SCRIPT.md`. New or changed lines need recording. A clip whose line changed stops playing, and the
 device voice reads that line, so the app never plays audio that no longer matches the page. Running `--manifest`
 again names the clips to re-record.
