@@ -4,6 +4,10 @@ Talaqa's reading buddies (Salma, Omar and Ms Huda) can speak in a recorded human
 device's voice. The plan is an adult voice actor who performs child voices, as Arabic cartoon dubbing does.
 No child is recorded.
 
+**For now,** Salma's quiz lines (her hello, the questions, answers, evidence sentences and praise) are
+recorded in Hala's designed ElevenLabs voice, so the demo is in one voice from start to end:
+`node scripts/hala-voice.ts buddy salma`. A voice actor's files with the same names replace them.
+
 ## Casting brief (to send to voice actors)
 
 - **The job:** read short children's stories and quiz questions in Modern Standard Arabic (Fusha), in the voice

@@ -12,14 +12,14 @@ import { cover, I, PAIRS, SYM } from "../lib/content.ts";
 import { ARW, getLang, L } from "../lib/i18n.ts";
 import { cloudSupported, listenCloud, prefetchPass } from "../lib/cloud.ts";
 import { earsReady, earsSupported, listenOnDevice, loadEars, preloadEars, primeAudio, type EarsListener } from "../lib/ears.ts";
-import { halaClip, playHala, preloadHala, type HalaClip } from "../lib/hala.ts";
+import { halaClip, playHala, preloadHala, unlockHala, unlockHalaOnFirstTap, type HalaClip } from "../lib/hala.ts";
 import {
   allRecorded, canSpeakNow, ensureVoice, frameBlocksMic, listen, loadClips, micMessage, micProblem, say, speak, stopSpeaking, unlockSpeech, voiceOf,
   type Listener, type MicProblem,
 } from "../lib/speech.ts";
 import { $, bidi, esc, reduced, store, toast, wait } from "../lib/util.ts";
 import { DEMO_BOOKS, DEMO_KID, type DemoBook } from "./demo-data.ts";
-import { buildSimScript, passageSegments, simSegments } from "./sim.ts";
+import { buildSimScript, passageSegments, practiceSegments, simSegments, type SimEvent } from "./sim.ts";
 import { fmtTime, keepMarks, liveStates, wordsHtml, type WordState } from "./words.ts";
 import { closeModal, openModal } from "./ui.ts";
 
@@ -256,31 +256,58 @@ function loadBook(p: ShelfBook): void {
 }
 
 /* ---------------- Hala's recorded voice (lib/hala.ts), when this book has one ---------------- */
-// Looked up when the book opens, so a tap can start the audio straight away (iOS needs that).
-interface HalaBook { book: ShelfBook; passage: Promise<HalaClip | null>; sim: Promise<HalaClip | null>; ready: { passage?: HalaClip | null; sim?: HalaClip | null } }
+// Looked up when the book opens, so a tap can start the audio at once, inside the tap: Safari blocks
+// sound that starts after the page has waited for something.
+interface HalaBook {
+  book: ShelfBook;
+  evts: SimEvent[];
+  passage: Promise<HalaClip | null>;
+  sim: Promise<HalaClip | null>;
+  ready: { passage?: HalaClip | null; sim?: HalaClip | null };
+}
 let hala: HalaBook | null = null;
+let practice: HalaClip | null = null;
+let practiceAsked = false;
 function findHala(book: ShelfBook, tokens: Token[]): void {
   preloadHala();
-  const sim = (book as DemoBook).sim ? simSegments(buildSimScript(book as DemoBook, tokens).evts) : [];
-  const h: HalaBook = { book, passage: halaClip(passageSegments(tokens)), sim: halaClip(sim), ready: {} };
+  unlockHalaOnFirstTap();
+  if (!practiceAsked) { practiceAsked = true; void halaClip(practiceSegments()).then((c) => (practice = c)); }
+  const evts = (book as DemoBook).sim ? buildSimScript(book as DemoBook, tokens).evts : [];
+  const h: HalaBook = { book, evts, passage: halaClip(passageSegments(tokens)), sim: halaClip(simSegments(evts)), ready: {} };
   void h.passage.then((c) => (h.ready.passage = c));
   void h.sim.then((c) => (h.ready.sim = c));
   hala = h;
 }
-async function halaFor(kind: "passage" | "sim"): Promise<HalaClip | null> {
+/** The open book's recording: at once when it is already known, so the tap that asked can start it. */
+function halaFor(kind: "passage" | "sim"): HalaClip | null | Promise<HalaClip | null> {
   if (!R?.book || hala?.book !== R.book) return null;
   return hala.ready[kind] !== undefined ? hala.ready[kind]! : hala[kind];
 }
-/** Says one word in the buddy's voice: Hala's recording of it for a girl buddy, when the open book has one. */
+const blockedMsg = () => L("Tap ▶ to hear Hala read.", "اضغط ▶ لتسمع هالة تقرأ.");
+
+/**
+ * Says one word in the buddy's voice. For a girl buddy that is Hala: from the story's recording,
+ * the misreads in her demo read, or the practice words. Other buddies, and words Hala never
+ * recorded, use the buddy's own voice.
+ */
 function sayWord(w: string): void {
   if (!R) return;
-  const c = R.buddy.kind === "girl" && hala?.book === R.book ? hala?.ready.passage : null;
   const n = norm(w);
-  const k = c ? R.tokens.findIndex((t) => t.n === n) : -1;
-  if (!c || k < 0) { void speak(w, R.buddy); return; }
+  const here = R.buddy.kind === "girl" && hala?.book === R.book ? hala : null;
+  const prac = R.buddy.kind === "girl" ? practice : null;
+  const spots: [HalaClip | null | undefined, number][] = [
+    [prac, prac ? practiceSegments().findIndex((s) => s.replace(PUNCT, "") === w) : -1],
+    [here?.ready.passage, here?.ready.passage ? R.tokens.findIndex((t) => t.n === n) : -1],
+    [here?.ready.sim, here?.ready.sim ? here.evts.findIndex((e) => norm(e.w) === n || norm(e.s) === n) : -1],
+    [prac, prac ? practiceSegments().findIndex((s) => norm(s) === n) : -1],
+  ];
+  const hit = spots.find(([c, k]) => c && k >= 0);
+  if (!hit) { void speak(w, R.buddy); return; }
+  const [c, k] = hit as [HalaClip, number];
   stopSpeaking();
   const [a, b] = c.times[k];
-  playHala(c, { from: Math.max(0, a - 0.03), to: b + 0.06 });
+  const p = playHala(c, { from: Math.max(0, a - 0.03), to: b + 0.06 });
+  void p.done.then(() => { if (p.failed()) toast(L("Tap the word again to hear it.", "اضغط الكلمة مرة أخرى لتسمعها.")); });
 }
 
 /* ---------------- listen first: a model reading, phrase by phrase ---------------- */
@@ -304,9 +331,11 @@ async function listenFirst(): Promise<void> {
   const ph = phrasesOf(R.tokens), b = R.buddy;
   const texts = ph.map((p) => p.map((k) => R!.tokens[k].disp).join(" "));
   // The buddy's own recordings first, but only when the whole story has them, so the voice doesn't
-  // change halfway. Else Hala's recording, for a girl buddy (Hala is a girl's voice).
+  // change halfway. Else Hala's recording, for a girl buddy (Hala is a girl's voice). It is looked up
+  // without waiting when already known, so the tap that asked can start it (Safari needs that).
   const deviceOnly = !allRecorded(texts, b);
-  const clip = R.sound && deviceOnly && b.kind === "girl" ? await halaFor("passage") : null;
+  const found = R.sound && deviceOnly && b.kind === "girl" ? halaFor("passage") : null;
+  const clip = found instanceof Promise ? await found : found;
   if (clip && run === listenRun) {
     // Hala reads the whole story; the word she is saying lights up.
     const words = () => document.querySelectorAll("#passage .w");
@@ -319,8 +348,11 @@ async function listenFirst(): Promise<void> {
       },
     });
     stopHalaListen = p.stop;
-    if (await p.done || run !== listenRun) { if (run === listenRun) stopListen(); return; }
-    // The recording couldn't play: read with the device's voice instead.
+    await p.done;
+    // A story Hala recorded is only ever read in her voice: if the browser blocked it, ask for a tap.
+    if (p.failed() && run === listenRun) toast(L("Tap “Listen first” again to hear Hala.", "اضغط «استمع أولًا» مرة أخرى لتسمع هالة."));
+    if (run === listenRun) stopListen();
+    return;
   }
   const mark = (i: number) => document.querySelectorAll("#passage .w").forEach((e, k) => e.classList.toggle("cur", !!ph[i] && ph[i].includes(k)));
   stopSpeaking();
@@ -431,7 +463,9 @@ async function runSim(): Promise<void> {
   const book = R.book as DemoBook;
   if (!book.sim) return;
   R.notice = null;
-  const clip = R.sound ? await halaFor("sim") : null;
+  const found = R.sound ? halaFor("sim") : null;
+  const clip = found instanceof Promise ? await found : found;
+  if (!R) return;
   const voiced = !!clip || (R.sound && "speechSynthesis" in window && (await ensureVoice()));
   if (R.sound && !voiced) R.notice = L("This device has no Arabic voice, so the demo reader is silent. Open the page in Microsoft Edge, or on a Mac or iPad, to hear her.", "لا يوجد صوت عربي على هذا الجهاز، لذلك تقرأ القارئة التجريبية بصمت. افتح الصفحة في Microsoft Edge أو على جهاز Mac أو iPad لتسمعها.");
   startSession("sim");
@@ -450,12 +484,18 @@ async function runSim(): Promise<void> {
     const p = playHala(clip, { onTime: (t) => { while (k + 1 < evts.length && clip.times[k + 1][0] <= t + 0.05) show(++k); } });
     await p.done;
     if (session !== my) return;
-    // If the recording couldn't play to the end, the device's voice (or the silent read) carries on.
+    if (p.failed()) {
+      // The browser blocked the sound. Never switch to another voice halfway: ask for a tap instead.
+      stopSession(true);
+      if (R) { R.notice = blockedMsg(); setScreen("read"); }
+      return;
+    }
+    // Stopped part-way because the sound was switched off: the rest of the read carries on silently.
     from = k + 1;
   }
   if (from >= evts.length) {
     // Hala read it all.
-  } else if (voiced && R?.sound && (!clip || (await ensureVoice()))) {
+  } else if (!clip && voiced && R?.sound) {
     stopSpeaking();
     for (let k = from; k < evts.length; k++) {
       if (session !== my) return;
@@ -862,7 +902,7 @@ export const readerActions: Record<string, (a: HTMLElement) => void> = {
   home: () => { stopSession(true); stopListen(); setScreen("home"); },
   sim: () => {
     if (!R) return;
-    if (R.sound) unlockSpeech(); // in the tap itself, before anything waits
+    if (R.sound) { unlockSpeech(); unlockHala(); } // in the tap itself, before anything waits
     if (!(R.book as DemoBook).sim) loadBook(DEMO_BOOKS[1]);
     void runSim();
   },

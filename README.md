@@ -81,6 +81,11 @@ Her voice is a new, designed ElevenLabs voice: a bright young woman reading care
 (around 240 Hz) and unhurried, with small pauses between phrases. It is not a copy of anyone's voice.
 ElevenLabs doesn't design children's voices, so Hala sounds like a friendly older reader.
 
+Every word in the demo is in her voice: the stories, her demo reads with their slips, and the
+practice words on the "Sounds to polish" cards (from `src/lib/pairs.ts`). Hala's audio starts inside
+the tap that asks for it, because Safari blocks sound that starts later. For a story she recorded
+there is no fallback to another voice: if the browser still blocks her, the page asks for a tap.
+
 The recordings are static files in `public/voice/hala/` (an MP3 per story plus `manifest.json`, which
 says when each word starts and ends). Each recording is found by the story's text, so library stories
 get Hala's voice in class too. Anything without a recording, such as a story a teacher wrote, uses the

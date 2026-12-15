@@ -1,6 +1,7 @@
 // The scripted demo reader: what Hala says, word by word, with the slips each demo book gives her.
 // Pure, so scripts/hala-voice.ts can record exactly the words the reader plays.
 import { PUNCT, stripDiacritics, type Token } from "../../supabase/functions/_shared/scoring.ts";
+import { PRACTICE_WORDS } from "../lib/pairs.ts";
 import type { DemoBook } from "./demo-data.ts";
 
 export interface SimEvent {
@@ -45,6 +46,9 @@ export function buildSimScript(p: DemoBook, tokens: Token[]): { evts: SimEvent[]
 
 /** The segments Hala's recording of a demo read is made from. */
 export const simSegments = (evts: SimEvent[]) => evts.map((e) => e.say);
+
+/** The segments of Hala's recording of the practice words: each said on its own, with a pause after it. */
+export const practiceSegments = () => PRACTICE_WORDS.map((w, i) => w + (i === PRACTICE_WORDS.length - 1 ? "." : "،"));
 
 /** The segments Hala's recording of a passage is made from: its words as written. */
 export const passageSegments = (tokens: Token[]) => tokens.map((t) => t.disp);

@@ -48,3 +48,23 @@ describe("Hala's recordings", () => {
     expect(segs.filter((s) => s.startsWith("جَدِّهِ")).length).toBe(2);
   });
 });
+
+describe("practice words and the microphone", () => {
+  it("records every practice word once, each with its own pause", async () => {
+    const { practiceSegments } = await import("../src/app/sim.ts");
+    const { PRACTICE_WORDS } = await import("../src/lib/pairs.ts");
+    const segs = practiceSegments();
+    expect(segs).toHaveLength(PRACTICE_WORDS.length);
+    expect(new Set(PRACTICE_WORDS).size).toBe(PRACTICE_WORDS.length);
+    expect(segs.slice(0, -1).every((s) => s.endsWith("،"))).toBe(true);
+  });
+
+  it("says why the microphone wouldn't open", async () => {
+    const { micFailure } = await import("../src/lib/mic.ts");
+    expect(micFailure({ name: "NotFoundError", message: "Requested device not found" })).toBe("nomic");
+    expect(micFailure({ name: "NotReadableError", message: "Could not start audio source" })).toBe("busy");
+    expect(micFailure({ name: "NotAllowedError", message: "Permission denied by system" })).toBe("system");
+    expect(micFailure({ name: "NotAllowedError", message: "Permission denied" })).toBe("denied");
+    expect(micFailure({ name: "TypeError" })).toBe("error");
+  });
+});
