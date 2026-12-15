@@ -1,0 +1,788 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Talaqa reading coach</title>
+<meta name="claude:search" content="Talaqa is a prototype Arabic read-aloud coach for school children. A student picks an illustrated story, hears it read, reads it aloud into the microphone and sees each word light up as it is heard, then gets stars, a words-per-minute score and the Arabic sounds to practise. A tutor view shows a class's reading fluency, error patterns such as dialect letter swaps, and can generate targeted practice stories. Similar to a reading fluency assessment or a karaoke-style reading app.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Readex+Pro:wght@300;400;500;600;700&family=Noto+Naskh+Arabic:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+ --bg:light-dark(#f6f4ff,#12142b);
+ --card:light-dark(#ffffff,#1c1f3d);
+ --ink:light-dark(#191b3a,#eef0ff);
+ --soft:light-dark(#5d6088,#a9add6);
+ --line:light-dark(#e6e4f5,#2c3060);
+ --brand:#3346d3; --brand2:light-dark(#2433a8,#6f80ff);
+ --sun:#ffc83d; --coral:#ff5e4d; --mint:#19b58a; --sky:#5ec2ff;
+ --page:light-dark(#fffdf7,#1a1c36);
+ --ok:light-dark(#1f9d78,#45d6a8);
+ --shadow:0 1px 2px rgba(20,22,60,.06),0 12px 32px -12px rgba(30,36,120,.22);
+ --r:22px;
+}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Readex Pro",system-ui,sans-serif;overflow-x:clip}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
+button:focus-visible,[tabindex]:focus-visible{outline:3px solid var(--sky);outline-offset:3px;border-radius:12px}
+h1,h2,h3{margin:0;line-height:1.1;font-weight:600}
+.ar{font-family:"Noto Naskh Arabic","Readex Pro",serif;direction:rtl}
+
+/* top bar */
+header{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:12px max(4vw,16px);background:color-mix(in srgb,var(--bg) 82%,transparent);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+.logo{display:flex;align-items:center;gap:10px;font-weight:600;font-size:19px}
+.logo i{display:grid;place-items:center;width:38px;height:38px;border-radius:12px;background:var(--brand);color:#fff;font-style:normal;font-family:"Noto Naskh Arabic";font-size:22px;box-shadow:inset 0 -3px 0 rgba(0,0,0,.18)}
+.logo small{display:block;font-size:12px;font-weight:400;color:var(--soft)}
+.seg{display:flex;background:var(--card);border:1px solid var(--line);border-radius:999px;padding:4px;margin-inline-start:auto}
+.seg button{padding:9px 18px;border-radius:999px;font-weight:500;color:var(--soft);min-height:40px;transition:.25s}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.rec bdi,.insight bdi{font-size:1.25em}
+@media(max-width:600px){.pill{display:none}}
+.pill{font-size:13px;color:var(--soft);border:1px dashed var(--line);border-radius:999px;padding:6px 12px}
+
+main{max-width:1240px;margin:0 auto;padding:22px max(4vw,16px) 60px}
+.view{display:none}.view.on{display:block;animation:rise .45s cubic-bezier(.2,.8,.2,1)}
+@keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+
+/* student: hello + shelf */
+.hello{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:18px}
+.avatar{width:52px;height:52px;border-radius:50%;background:var(--sun);display:grid;place-items:center;font-weight:700;font-size:20px;color:#3a2a00;box-shadow:inset 0 -4px 0 rgba(0,0,0,.12)}
+.hello h1{font-size:clamp(26px,3.4vw,36px)}
+.hello p{margin:2px 0 0;color:var(--soft)}
+.stats{display:flex;gap:10px;margin-inline-start:auto;flex-wrap:wrap}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:8px 14px;display:flex;align-items:center;gap:10px;font-weight:600}
+.stat svg{width:22px;height:22px}
+.stat span{font-weight:400;color:var(--soft);font-size:13px;display:block;line-height:1}
+
+.shelf{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(200px,1fr);gap:14px;overflow-x:auto;padding:4px 2px 14px;scroll-snap-type:x mandatory}
+.book{scroll-snap-align:start;text-align:start;border-radius:var(--r);background:var(--card);border:2px solid transparent;box-shadow:var(--shadow);overflow:hidden;transition:transform .25s,border-color .25s}
+.book:hover{transform:translateY(-3px)}
+.book[aria-pressed=true]{border-color:var(--brand)}
+.book .cv{height:118px;display:block}
+.book .cv svg{width:100%;height:100%;display:block}
+.book .bt{padding:10px 14px 14px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.book .bt b{font-family:"Noto Naskh Arabic";font-size:19px;font-weight:700}
+.lvl{font-size:12px;font-weight:600;padding:3px 9px;border-radius:999px;background:color-mix(in srgb,var(--brand) 12%,transparent);color:var(--brand2);white-space:nowrap}
+
+/* reading stage */
+.stage{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:20px;margin-top:8px}
+@media(max-width:980px){.stage{grid-template-columns:minmax(0,1fr)}}
+.reader{background:var(--card);border-radius:28px;box-shadow:var(--shadow);overflow:hidden;position:relative}
+.rtop{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:16px 20px;border-bottom:1px solid var(--line)}
+.rtop h2{font-family:"Noto Naskh Arabic";font-size:26px;margin-inline-end:auto}
+.tk{display:flex;align-items:center;gap:4px;background:var(--bg);border-radius:999px;padding:3px}
+.tk button{font-size:13px;padding:6px 12px;border-radius:999px;color:var(--soft);min-height:34px}
+.tk button[aria-pressed=true]{background:var(--card);color:var(--ink);box-shadow:0 1px 4px rgba(0,0,0,.12)}
+.tk em{font-style:normal;font-size:12px;color:var(--soft);padding:0 6px}
+.progress{height:5px;background:var(--line)}
+.progress i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--sky),var(--brand));transition:width .35s}
+.passage{background:var(--page);padding:clamp(22px,4vw,46px);font-size:clamp(26px,3.3vw,38px);line-height:2.15;min-height:300px;text-align:justify}
+.w{display:inline-block;padding:0 .14em;margin:0 .02em;border-radius:.35em;position:relative;transition:color .3s,background .3s,transform .3s}
+.w.cur{background:var(--sun);color:#2b1f00;transform:translateY(-2px) scale(1.06);box-shadow:0 6px 14px -6px rgba(255,170,0,.8)}
+.w.ok{color:var(--ok)}
+.w.sub,.w.omit{background:color-mix(in srgb,var(--coral) 16%,transparent);color:light-dark(#c2301f,#ff8b7d)}
+.w.omit{text-decoration:line-through;text-decoration-thickness:2px}
+.w.nr{opacity:.38}
+.w.pop{animation:pop .4s}
+@keyframes pop{40%{transform:scale(1.14)}}
+.w[data-tip]:hover::after{content:attr(data-tip);position:absolute;bottom:100%;inset-inline-start:50%;transform:translateX(50%);white-space:nowrap;font:500 13px/1.3 "Readex Pro";background:var(--ink);color:var(--bg);padding:6px 9px;border-radius:9px;direction:ltr;z-index:3}
+.heard{direction:rtl;font-family:"Noto Naskh Arabic";color:var(--soft);font-size:17px;padding:10px 20px;border-top:1px solid var(--line);min-height:46px}
+.heard b{font-family:"Readex Pro";font-weight:500;font-size:12px;color:var(--soft);margin-inline-start:8px;direction:ltr;display:inline-block}
+
+/* control dock */
+.dock{display:flex;align-items:center;justify-content:center;gap:18px;padding:20px;flex-wrap:wrap;border-top:1px solid var(--line)}
+.round{display:flex;flex-direction:column;align-items:center;gap:6px;font-size:13px;color:var(--soft);font-weight:500}
+.round span{display:grid;place-items:center;width:54px;height:54px;border-radius:50%;background:var(--bg);border:1px solid var(--line);color:var(--ink);transition:.2s}
+.round:hover span{transform:translateY(-2px)}
+.round svg{width:24px;height:24px}
+.mic{position:relative;width:84px;height:84px;border-radius:50%;background:var(--coral);color:#fff;display:grid;place-items:center;box-shadow:0 14px 30px -10px rgba(255,94,77,.75),inset 0 -5px 0 rgba(0,0,0,.15);transition:transform .2s}
+.mic:hover{transform:scale(1.04)}
+.mic svg{width:34px;height:34px;position:relative;z-index:2}
+.mic::before,.mic::after{content:"";position:absolute;inset:0;border-radius:50%;background:var(--coral);opacity:0}
+.mic.live{background:var(--brand);box-shadow:0 14px 30px -10px rgba(51,70,211,.8)}
+.mic.live::before,.mic.live::after{background:var(--brand);animation:ring 1.8s infinite}
+.mic.live::after{animation-delay:.9s}
+@keyframes ring{from{opacity:.45;transform:scale(1)}to{opacity:0;transform:scale(1.9)}}
+.wave{display:flex;gap:4px;align-items:center;height:28px}
+.wave i{width:4px;border-radius:4px;background:var(--brand);height:6px}
+.wave.on i{animation:wv 1s infinite ease-in-out}
+.wave i:nth-child(2){animation-delay:.1s}.wave i:nth-child(3){animation-delay:.2s}.wave i:nth-child(4){animation-delay:.3s}.wave i:nth-child(5){animation-delay:.4s}
+@keyframes wv{50%{height:26px}}
+.note{font-size:13px;color:var(--soft);text-align:center;padding:0 20px 16px;margin:0}
+
+/* side panel */
+.side{display:flex;flex-direction:column;gap:16px}
+.panel{background:var(--card);border-radius:var(--r);box-shadow:var(--shadow);padding:18px}
+.panel h3{font-size:15px;margin-bottom:10px}
+.goal{display:flex;gap:14px;align-items:center}
+.ring{width:86px;height:86px;flex:none}
+.ring circle{fill:none;stroke-width:9}
+.goal p{margin:0;font-size:14px;color:var(--soft)}
+.goal b{display:block;font-size:22px;color:var(--ink)}
+.steps{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.steps li{display:flex;gap:10px;align-items:center;font-size:14px;color:var(--soft)}
+.steps li i{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-style:normal;font-size:13px;font-weight:600;background:var(--bg);border:1px solid var(--line);flex:none}
+.steps li.done i{background:var(--mint);color:#fff;border-color:transparent}
+.steps li.now{color:var(--ink);font-weight:500}
+.steps li.now i{background:var(--brand);color:#fff;border-color:transparent}
+
+/* results */
+.result{position:absolute;inset:0;z-index:5;background:color-mix(in srgb,var(--card) 96%,transparent);display:none;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:28px;overflow:auto}
+.result.on{display:flex;animation:rise .5s}
+.stars{display:flex;gap:10px;margin-bottom:8px}
+.stars svg{width:56px;height:56px;opacity:.2;transform:scale(.6);transition:.5s cubic-bezier(.3,1.6,.5,1)}
+.stars svg.lit{opacity:1;transform:scale(1)}
+.result h2{font-size:clamp(28px,3.4vw,38px);margin:6px 0}
+.result p{margin:0;color:var(--soft)}
+.kpis{display:flex;gap:12px;margin:18px 0;flex-wrap:wrap;justify-content:center}
+.kpi{background:var(--bg);border-radius:18px;padding:12px 18px;min-width:120px}
+.kpi b{display:block;font-size:30px;line-height:1.1}
+.kpi span{font-size:13px;color:var(--soft)}
+.practise{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin:6px 0 18px}
+.chip{display:flex;align-items:center;gap:10px;background:var(--bg);border:1px solid var(--line);border-radius:16px;padding:10px 14px;text-align:start}
+.chip .ar{font-size:22px;font-weight:700}
+.chip small{display:block;color:var(--soft);font-size:12px}
+.btns{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+.btn{min-height:46px;padding:10px 20px;border-radius:999px;font-weight:600;background:var(--bg);border:1px solid var(--line)}
+.btn.main{background:var(--brand);color:#fff;border-color:transparent;box-shadow:0 10px 24px -12px rgba(51,70,211,.9)}
+.confetti{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.confetti i{position:absolute;top:-12px;width:9px;height:14px;border-radius:2px;animation:fall 2.4s ease-in forwards}
+@keyframes fall{to{transform:translateY(110vh) rotate(720deg)}}
+
+/* tutor */
+.thead{display:flex;align-items:flex-end;gap:16px;flex-wrap:wrap;margin-bottom:18px}
+.thead h1{font-size:clamp(28px,3.4vw,40px);max-width:24ch}
+.thead p{margin:6px 0 0;color:var(--soft)}
+.tk2{margin-inline-start:auto}
+.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-bottom:18px}
+@media(max-width:820px){.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.metric{background:var(--card);border-radius:var(--r);box-shadow:var(--shadow);padding:16px 18px}
+.metric span{font-size:13px;color:var(--soft)}
+.metric b{display:block;font-size:34px;line-height:1.15}
+.metric small{font-size:13px;color:var(--soft)}
+.metric .up{color:var(--ok);font-weight:600}
+.tgrid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:18px}
+@media(max-width:980px){.tgrid{grid-template-columns:minmax(0,1fr)}}
+.insight{background:var(--brand);color:#fff;border-radius:var(--r);padding:20px;position:relative;overflow:hidden}
+.insight::after{content:"ذ";position:absolute;inset-inline-end:-6px;bottom:-40px;font:700 170px/1 "Noto Naskh Arabic";opacity:.14}
+.insight h3{font-size:20px;margin-bottom:6px;max-width:26ch}
+.insight p{margin:0 0 14px;opacity:.88;font-size:15px;max-width:42ch}
+.insight .btn{background:#fff;color:var(--brand);border:0}
+.roster{background:var(--card);border-radius:var(--r);box-shadow:var(--shadow);overflow:hidden}
+.rhead,.row{display:grid;grid-template-columns:minmax(0,1.5fr) 70px 110px 70px minmax(0,1.1fr);gap:10px;align-items:center;padding:10px 18px}
+.rhead{font-size:12px;color:var(--soft);border-bottom:1px solid var(--line)}
+.row{border-bottom:1px solid var(--line);width:100%;text-align:start;transition:background .2s}
+.row:hover,.row[aria-pressed=true]{background:color-mix(in srgb,var(--brand) 7%,transparent)}
+.who{display:flex;align-items:center;gap:10px;font-weight:500}
+.who i{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-style:normal;font-size:13px;font-weight:600;flex:none}
+.who small{display:block;font-size:12px;color:var(--soft);font-weight:400}
+.st{font-size:12px;font-weight:600;padding:4px 10px;border-radius:999px;white-space:nowrap;justify-self:start}
+.st.good{background:color-mix(in srgb,var(--mint) 18%,transparent);color:var(--ok)}
+.st.warn{background:color-mix(in srgb,var(--sun) 30%,transparent);color:light-dark(#8a5a00,#ffd56b)}
+.st.crit{background:color-mix(in srgb,var(--coral) 18%,transparent);color:light-dark(#c2301f,#ff8b7d)}
+.spark{width:100px;height:30px}
+.live{font-size:11px;background:var(--coral);color:#fff;padding:1px 7px;border-radius:999px;margin-inline-start:6px}
+@media(max-width:640px){.rhead,.row{grid-template-columns:minmax(0,1fr) 60px 90px}.rhead :nth-child(4),.rhead :nth-child(5),.row>:nth-child(4),.row>:nth-child(5){display:none}}
+.detail h2{font-size:22px}
+.detail .sub{color:var(--soft);font-size:14px;margin:2px 0 14px}
+.bars{display:grid;gap:9px;margin:10px 0 16px}
+.bar{display:grid;grid-template-columns:minmax(0,1fr) 34px;gap:8px;align-items:center;font-size:13px}
+.bar .t{display:flex;justify-content:space-between;gap:8px;margin-bottom:3px}
+.bar .tr{height:8px;border-radius:8px;background:var(--bg);overflow:hidden}
+.bar .tr i{display:block;height:100%;border-radius:8px;background:var(--brand);transition:width .6s}
+.bar b{text-align:end}
+.rec{background:var(--bg);border-radius:16px;padding:12px 14px;font-size:14px}
+.rec b{display:block;margin-bottom:2px}
+.gen{margin-top:16px}
+.gen .ar{font-size:22px;line-height:2;background:var(--page);border-radius:16px;padding:14px 16px;margin:10px 0}
+.gen ul{margin:0;padding-inline-start:18px;font-size:14px;color:var(--soft)}
+.toast{position:fixed;bottom:22px;left:50%;transform:translate(-50%,30px);background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:14px;opacity:0;transition:.35s;z-index:40;font-size:14px;max-width:90vw}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+.foot{font-size:12px;color:var(--soft);text-align:center;margin-top:26px}
+.skeleton{color:var(--soft);font-size:14px}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo"><i>ت</i><div>Talaqa <small>Arabic read-aloud coach</small></div></div>
+  <div class="seg" role="group" aria-label="View">
+    <button id="toStudent" aria-pressed="true">Student</button>
+    <button id="toTutor" aria-pressed="false">Tutor</button>
+  </div>
+  <span class="pill">Prototype · sample class data</span>
+</header>
+
+<main>
+<!-- STUDENT -->
+<section class="view on" id="student">
+  <div class="hello">
+    <div class="avatar">م</div>
+    <div><h1>Hi Maryam, ready to read?</h1><p>Pick today's story, listen once, then read it aloud.</p></div>
+    <div class="stats">
+      <div class="stat"><svg viewBox="0 0 24 24"><path d="M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-5 3-7 0 2 1 3 2 3 0-3-1-5 1-8z" fill="#ff7a3d"/></svg><div>6 days <span>streak</span></div></div>
+      <div class="stat"><svg viewBox="0 0 24 24"><path d="m12 2 3 6.5 7 .8-5.2 4.8 1.4 7L12 17.6 5.8 21l1.4-7L2 9.3l7-.8z" fill="#ffc83d"/></svg><div id="starCount">42 <span>stars</span></div></div>
+    </div>
+  </div>
+
+  <div class="shelf" id="shelf" aria-label="Stories"></div>
+
+  <div class="stage">
+    <article class="reader">
+      <div class="rtop">
+        <h2 id="title"></h2>
+        <div class="tk" role="group" aria-label="Tashkeel">
+          <em>Tashkeel</em>
+          <button data-tk="full" aria-pressed="true">Full</button>
+          <button data-tk="smart" aria-pressed="false">Smart</button>
+          <button data-tk="none" aria-pressed="false">Off</button>
+        </div>
+      </div>
+      <div class="progress"><i id="prog"></i></div>
+      <div class="passage ar" id="passage"></div>
+      <div class="heard" id="heard"><b>Heard</b></div>
+      <div class="dock">
+        <button class="round" id="listen"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg></span>Listen first</button>
+        <button class="mic" id="mic" aria-label="Read aloud"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+        <button class="round" id="sim"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></svg></span>Demo child</button>
+        <div class="wave" id="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+      </div>
+      <p class="note" id="note">Tap the red button and read aloud. Words light up as Talaqa hears them.</p>
+
+      <div class="result" id="result">
+        <div class="confetti" id="confetti"></div>
+        <div class="stars" id="stars"></div>
+        <h2 id="rTitle"></h2>
+        <p id="rSub"></p>
+        <div class="kpis" id="rKpis"></div>
+        <div id="rPractise"></div>
+        <div class="btns">
+          <button class="btn" id="again">Read again</button>
+          <button class="btn" id="review">See my reading</button>
+          <button class="btn main" id="next">Next story</button>
+        </div>
+      </div>
+    </article>
+
+    <aside class="side">
+      <div class="panel">
+        <h3>Today's goal</h3>
+        <div class="goal">
+          <svg class="ring" viewBox="0 0 100 100"><circle cx="50" cy="50" r="40" stroke="var(--line)"/><circle id="goalArc" cx="50" cy="50" r="40" stroke="var(--mint)" stroke-linecap="round" stroke-dasharray="251" stroke-dashoffset="150" transform="rotate(-90 50 50)" style="transition:stroke-dashoffset 1s"/></svg>
+          <div><p>Smooth reading</p><b id="goalTxt">2 of 3 stories</b><p id="goalSub">One more to finish today</p></div>
+        </div>
+      </div>
+      <div class="panel">
+        <h3>Your reading path</h3>
+        <ol class="steps" id="steps">
+          <li data-s="pick"><i>1</i>Pick a story</li>
+          <li data-s="listen"><i>2</i>Listen to it once</li>
+          <li data-s="read"><i>3</i>Read it aloud</li>
+          <li data-s="practise"><i>4</i>Practise your sounds</li>
+        </ol>
+      </div>
+      <div class="panel">
+        <h3>Sound of the week</h3>
+        <div class="chip" style="border:0;padding:0;background:none"><span class="ar" style="font-size:44px;line-height:1">ذ</span><div><b>ذ as in ذَهَبَ</b><small>Put your tongue between your teeth, then say it.</small></div></div>
+      </div>
+    </aside>
+  </div>
+</section>
+
+<!-- TUTOR -->
+<section class="view" id="tutor">
+  <div class="thead">
+    <div><h1 id="tHeadline">Class 3B reading fluency</h1><p>Class 3B · 24 readers · read-aloud checks this term · sample data</p></div>
+  </div>
+  <div class="metrics" id="metrics"></div>
+  <div class="tgrid">
+    <div>
+      <div class="insight" id="insight">
+        <h3 id="iTitle"></h3>
+        <p id="iText"></p>
+        <button class="btn" id="genBtn">Create a practice story for this group</button>
+      </div>
+      <div class="roster" style="margin-top:18px">
+        <div class="rhead"><span>Reader</span><span>Level</span><span>Fluency this term</span><span>Accuracy</span><span>Status</span></div>
+        <div id="rows"></div>
+      </div>
+    </div>
+    <aside class="panel detail" id="detail"></aside>
+  </div>
+  <p class="foot">Words correct per minute (wcpm) against a 60 wcpm Grade 3 benchmark. Class data is simulated for this prototype.</p>
+</section>
+</main>
+<div class="toast" id="toast" role="status"></div>
+<script>
+{
+const DIACRITICS = /[ؐ-ًؚ-ٰٟۖ-ۭـ]/g;
+const PUNCT = /[«»"“”'‘’.,،؛;:!?؟()\[\]\-—…]/g;
+function stripDiacritics(s){ return s.replace(DIACRITICS,''); }
+// Lenient normalisation for matching: ASR output is undiacritised and inconsistent on hamza seats & ta marbuta.
+function norm(w){
+  let s = stripDiacritics(w).replace(PUNCT,'').trim();
+  s = s.replace(/[أإآٱ]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه').replace(/ؤ/g,'و').replace(/ئ/g,'ي');
+  return s;
+}
+function lev(a,b){
+  const m=a.length,n=b.length; if(!m) return n; if(!n) return m;
+  let prev=Array.from({length:n+1},(_,j)=>j), cur=new Array(n+1);
+  for(let i=1;i<=m;i++){ cur[0]=i;
+    for(let j=1;j<=n;j++){ cur[j]=Math.min(prev[j]+1,cur[j-1]+1,prev[j-1]+(a[i-1]===b[j-1]?0:1)); }
+    [prev,cur]=[cur,prev]; }
+  return prev[n];
+}
+function sim(a,b){ const L=Math.max(a.length,b.length)||1; return 1-lev(a,b)/L; }
+
+function tokenizePassage(text){
+  return text.split(/\s+/).filter(Boolean).map((disp,i)=>({disp, n:norm(disp), i})).filter(t=>t.n.length);
+}
+function tokenizeTranscript(text){
+  const raw = text.split(/\s+/).map(norm).filter(Boolean);
+  const out=[];
+  for(let i=0;i<raw.length;i++){
+    // ASR sometimes splits the conjunction و from its word
+    if(raw[i]==='و' && i+1<raw.length){ out.push('و'+raw[i+1]); i++; } else out.push(raw[i]);
+  }
+  return out;
+}
+
+/* Word-level alignment (weighted edit distance). Returns ops in passage order. */
+function align(ref, hyp){
+  const n=ref.length, m=hyp.length;
+  const D=[...Array(n+1)].map(()=>new Float64Array(m+1));
+  const B=[...Array(n+1)].map(()=>new Int8Array(m+1)); // 0 diag,1 del(ref skipped),2 ins(extra hyp)
+  for(let i=1;i<=n;i++){D[i][0]=i;B[i][0]=1}
+  for(let j=1;j<=m;j++){D[0][j]=j*0.9;B[0][j]=2}
+  for(let i=1;i<=n;i++) for(let j=1;j<=m;j++){
+    const r=ref[i-1].n,h=hyp[j-1];
+    const c = r===h ? 0 : 1 + (1-sim(r,h))*0.85;   // similar words prefer substitution
+    let best=D[i-1][j-1]+c, b=0;
+    if(D[i-1][j]+1<best){best=D[i-1][j]+1;b=1}
+    if(D[i][j-1]+0.9<best){best=D[i][j-1]+0.9;b=2}
+    D[i][j]=best;B[i][j]=b;
+  }
+  const ops=[]; let i=n,j=m;
+  while(i>0||j>0){
+    const b=B[i][j];
+    if(i>0&&j>0&&b===0){ ops.push({type: ref[i-1].n===hyp[j-1]?'ok':'sub', ref:ref[i-1], hyp:hyp[j-1], hi:j-1}); i--;j--; }
+    else if(i>0&&(j===0||b===1)){ ops.push({type:'omit', ref:ref[i-1]}); i--; }
+    else { ops.push({type:'ins', hyp:hyp[j-1], hi:j-1}); j--; }
+  }
+  ops.reverse();
+  // Words after the last word actually reached are "not reached", not omissions
+  let lastReached=-1;
+  ops.forEach((o,k)=>{ if(o.ref && o.type!=='omit') lastReached=k; });
+  ops.forEach((o,k)=>{ if(o.type==='omit' && k>lastReached) o.type='nr'; });
+  // Insertions: label repetitions and self-corrections (not penalised)
+  ops.forEach((o,k)=>{
+    if(o.type!=='ins') return;
+    const next=ops.slice(k+1).find(x=>x.ref), prev=ops.slice(0,k).reverse().find(x=>x.ref);
+    if((prev && prev.type==='ok' && prev.ref.n===o.hyp) || (next && next.type==='ok' && next.ref.n===o.hyp)) o.kind='repetition';
+    else if(next && (next.type==='ok') && sim(next.ref.n,o.hyp)>=0.5) o.kind='self-correction';
+    else o.kind='extra word';
+  });
+  return ops;
+}
+
+/* Arabic error taxonomy */
+const CATS = {
+  dialect:  {label:'Dialect interference', color:'#257de0', tip:'Spoken dialect is replacing the Standard Arabic sound. Contrast them aloud: ثَوْب / تَوْب, ذَهَب / دَهَب, قَلَم / ءَلَم. Model it, then have the child echo-read.'},
+  emphatic: {label:'Emphatic vs plain letter', color:'#257de0', tip:'Minimal-pair practice: تِين / طِين, سَيْف / صَيْف, دَار / ضَار. Show where the tongue sits for the heavy letters.'},
+  dots:     {label:'Look-alike letter (dots)', color:'#257de0', tip:'Visual discrimination: sort cards for ب ت ث ن ي and ج ح خ. Trace the dots while saying the sound.'},
+  longvowel:{label:'Long vowel added or dropped', color:'#257de0', tip:'Mark long vowels (ا و ي) in the text. Clap short vs long syllables: كَتَبَ / كَاتِب.'},
+  ending:   {label:'Word ending / case ending', color:'#257de0', tip:'Read the word endings slowly. Point to the last letter and its haraka before moving on.'},
+  guess:    {label:'Guessing from the first letter', color:'#257de0', tip:'The child decodes the first letter, then guesses. Cover the word and reveal it syllable by syllable.'},
+  omission: {label:'Skipped word', color:'#257de0', tip:'Finger-point tracking. Re-read the sentence with the child, one word at a time.'},
+  other:    {label:'Other misread', color:'#257de0', tip:'Listen to the recording. Decide whether it is a decoding or a vocabulary gap.'},
+};
+const DIALECT_PAIRS=[['ث','ت'],['ث','س'],['ذ','د'],['ذ','ز'],['ظ','ض'],['ظ','ز'],['ق','ا'],['ق','ء']];
+const EMPHATIC_PAIRS=[['ط','ت'],['ص','س'],['ض','د'],['ظ','ذ'],['ق','ك'],['ح','ه'],['ع','ا'],['ع','ء']];
+const DOT_GROUPS=['بتثني','جحخ','دذ','رز','سش','صض','طظ','عغ','فق'];
+function pairIn(list,a,b){ return list.some(([x,y])=>(x===a&&y===b)||(x===b&&y===a)); }
+function classify(op){
+  if(op.type==='omit') return {cat:'omission'};
+  const t=op.ref.n, r=op.hyp;
+  if(t.length===r.length){
+    const diffs=[...t].map((c,i)=>c!==r[i]?i:-1).filter(i=>i>=0);
+    if(diffs.length===1){
+      const a=t[diffs[0]], b=r[diffs[0]];
+      // direction matters for dialect: the target is the Standard letter
+      if(DIALECT_PAIRS.some(([x,y])=>x===a&&y===b)) return {cat:'dialect', detail:`${a} → ${b}`};
+      if(pairIn(EMPHATIC_PAIRS,a,b)) return {cat:'emphatic', detail:`${a} / ${b}`};
+      if(DOT_GROUPS.some(g=>g.includes(a)&&g.includes(b))) return {cat:'dots', detail:`${a} / ${b}`};
+    }
+  }
+  // a dropped/changed final letter (e.g. tanween alif, case ending) is an ending error
+  if(Math.abs(t.length-r.length)<=1 && Math.min(t.length,r.length)>=3){
+    const endOnly = t.length===r.length ? t.slice(0,-1)===r.slice(0,-1) : (t.startsWith(r)||r.startsWith(t));
+    if(endOnly) return {cat:'ending'};
+  }
+  const strip=s=>s.replace(/[اوي]/g,'');
+  if(strip(t)===strip(r)) return {cat:'longvowel'};
+  const L=Math.min(t.length,r.length);
+  if(L>=3 && t.slice(0,L-1)===r.slice(0,L-1)) return {cat:'ending'};
+  if(t[0]===r[0] && sim(t,r)<=0.65) return {cat:'guess'};
+  return {cat:'other'};
+}
+
+/* =========================================================
+
+/* ---------- Content ---------- */
+const COVERS = {
+ A:`<svg viewBox="0 0 240 118" preserveAspectRatio="xMidYMid slice"><rect width="240" height="118" fill="#ffd9e2"/><circle cx="200" cy="22" r="40" fill="#ffc2d1"/><rect y="88" width="240" height="30" fill="#f7a8bc"/><ellipse cx="120" cy="92" rx="46" ry="8" fill="#e58aa2"/><path d="M84 88c0-26 14-40 36-40s36 14 36 40z" fill="#fff"/><path d="M96 54l4-20 12 14zM144 54l-4-20-12 14z" fill="#fff"/><circle cx="110" cy="62" r="3.5" fill="#2b2240"/><circle cx="130" cy="62" r="3.5" fill="#2b2240"/><path d="M116 70q4 4 8 0" stroke="#2b2240" stroke-width="2" fill="none"/><path d="M156 82q20-4 18-24" stroke="#fff" stroke-width="8" fill="none" stroke-linecap="round"/></svg>`,
+ B:`<svg viewBox="0 0 240 118" preserveAspectRatio="xMidYMid slice"><rect width="240" height="118" fill="#ffe7b8"/><path d="M0 40h240v-40H0z" fill="#ffd27a"/><path d="M20 40l20-22h160l20 22z" fill="#ff5e4d"/><path d="M40 18h20l-6 22H34zM80 18h20l-2 22H76zM120 18h20l2 22h-24zM160 18h20l6 22h-22z" fill="#fff" opacity=".9"/><rect x="30" y="40" width="180" height="54" fill="#c9773a"/><rect x="30" y="86" width="180" height="32" fill="#a85f2a"/><circle cx="62" cy="78" r="12" fill="#ff5e4d"/><circle cx="84" cy="80" r="10" fill="#ff7a3d"/><circle cx="118" cy="78" r="12" fill="#ffa62b"/><circle cx="140" cy="80" r="10" fill="#ffc83d"/><ellipse cx="178" cy="78" rx="18" ry="9" fill="#f3d39a"/></svg>`,
+ C:`<svg viewBox="0 0 240 118" preserveAspectRatio="xMidYMid slice"><rect width="240" height="118" fill="#d8f0ff"/><rect y="84" width="240" height="34" fill="#9ad66b"/><circle cx="40" cy="86" r="10" fill="#ff5e4d"/><circle cx="40" cy="86" r="4" fill="#ffc83d"/><circle cx="200" cy="90" r="9" fill="#fff"/><circle cx="200" cy="90" r="3.5" fill="#ffc83d"/><path d="M60 60q40-40 80-4" stroke="#3346d3" stroke-width="2" stroke-dasharray="4 5" fill="none"/><ellipse cx="150" cy="56" rx="22" ry="15" fill="#ffc83d"/><path d="M138 44v24M150 41v30M162 44v24" stroke="#2b2240" stroke-width="5"/><ellipse cx="146" cy="38" rx="11" ry="8" fill="#fff" opacity=".85"/><ellipse cx="160" cy="38" rx="9" ry="7" fill="#fff" opacity=".7"/><circle cx="170" cy="54" r="4" fill="#2b2240"/></svg>`,
+ D:`<svg viewBox="0 0 240 118" preserveAspectRatio="xMidYMid slice"><rect width="240" height="118" fill="#cfe0ff"/><circle cx="196" cy="28" r="16" fill="#ffc83d"/><rect y="90" width="240" height="28" fill="#5ec27a"/><path d="M0 92h240" stroke="#fff" stroke-width="2" stroke-dasharray="10 8"/><circle cx="108" cy="46" r="16" fill="#f1c19a"/><path d="M92 40q16-18 32 0" fill="#3a2a20"/><path d="M90 92q0-30 18-30t18 30z" fill="#3346d3"/><circle cx="160" cy="88" r="12" fill="#fff"/><path d="M152 82l8 6 8-6M160 88v10" stroke="#2b2240" stroke-width="2" fill="none"/></svg>`,
+};
+const PASSAGES = [
+ {id:'A', level:3, band:'KG2–Grade 1', title:'قِطَّتِي', en:'My cat', bench:35, pace:34,
+  text:'عِنْدِي قِطَّةٌ صَغِيرَةٌ. اسْمُهَا لُولُو. لَوْنُهَا أَبْيَضُ. تُحِبُّ لُولُو الْحَلِيبَ. تَنَامُ لُولُو عَلَى سَرِيرِي. أَنَا أُحِبُّ قِطَّتِي كَثِيرًا.',
+  sim:{ 'قطه':{sub:'قتة'}, 'لونها':{selfcorrect:'لونه'}, 'سريري':{repeat:true}, 'كثيرا':{sub:'كتيرا'} } },
+ {id:'B', level:8, band:'Grade 2–3', title:'فِي السُّوقِ', en:'At the market', bench:60, pace:48,
+  text:'ذَهَبَ سَالِمٌ مَعَ جَدِّهِ إِلَى السُّوقِ صَبَاحَ يَوْمِ الْجُمُعَةِ. رَأَى سَالِمٌ الْخُضَارَ وَالْفَوَاكِهَ بِأَلْوَانٍ جَمِيلَةٍ. اشْتَرَى جَدُّهُ طَمَاطِمَ حَمْرَاءَ وَبُرْتُقَالًا وَخُبْزًا سَاخِنًا. فِي طَرِيقِ الْعَوْدَةِ، قَالَ سَالِمٌ: «شُكْرًا يَا جَدِّي، كَانَتْ رِحْلَةً مُمْتِعَةً!» ابْتَسَمَ الْجَدُّ وَقَالَ: «سَنَعُودُ مَعًا فِي الْأُسْبُوعِ الْقَادِمِ.»',
+  sim:{ 'ذهب':{sub:'دهب'}, 'جده':{repeat:true}, 'صباح':{sub:'سباح'}, 'والفواكه':{selfcorrect:'والفواك'}, 'الجد':{omit:true}, 'سنعود':{sub:'سعيد'} } },
+ {id:'C', level:13, band:'Grade 4–5', title:'النَّحْلَةُ الْعَامِلَةُ', en:'The busy bee', bench:90, pace:86,
+  text:'تَعِيشُ النَّحْلَةُ فِي خَلِيَّةٍ كَبِيرَةٍ مَعَ آلَافِ النَّحَلَاتِ الْأُخْرَى. وَلِكُلِّ نَحْلَةٍ عَمَلٌ خَاصٌّ بِهَا؛ فَبَعْضُهَا يَجْمَعُ الرَّحِيقَ مِنَ الْأَزْهَارِ، وَبَعْضُهَا يَحْرُسُ بَابَ الْخَلِيَّةِ، وَبَعْضُهَا يَعْتَنِي بِالصِّغَارِ. وَعِنْدَمَا تَجِدُ النَّحْلَةُ حَقْلًا مَلِيئًا بِالْأَزْهَارِ، تَعُودُ إِلَى الْخَلِيَّةِ وَتَرْقُصُ رَقْصَةً خَاصَّةً، فَتَفْهَمُ أَخَوَاتُهَا مَكَانَ الطَّعَامِ. وَهَكَذَا تَتَعَاوَنُ النَّحَلَاتُ لِتَصْنَعَ الْعَسَلَ الَّذِي نُحِبُّهُ جَمِيعًا.',
+  sim:{ 'حقلا':{sub:'حقل'}, 'يعتني':{selfcorrect:'يعني'} } },
+ {id:'D', level:2, band:'Non-native · A1', title:'أُقَدِّمُ نَفْسِي', en:'About me', bench:30, pace:29,
+  text:'مَرْحَبًا! اسْمِي آدَمُ. أَنَا مِنْ لَنْدَن. عُمْرِي ثَمَانِي سَنَوَاتٍ. أَدْرُسُ فِي مَدْرَسَةٍ فِي دُبَيّ. أُحِبُّ كُرَةَ الْقَدَمِ وَالرَّسْمَ.',
+  sim:{ 'عمري':{sub:'امري'}, 'سنوات':{sub:'سنوت'}, 'مدرسه':{selfcorrect:'مدرس'} } },
+];
+/* kid-facing names for error types, with a sound pair to practise */
+const KID = {
+  dialect:{t:'Fancy-Arabic sounds', s:'Your home Arabic swapped a letter. Try the book sound.'},
+  emphatic:{t:'Heavy letters', s:'Make the sound deep in your mouth.'},
+  dots:{t:'Count the dots', s:'Look closely at the dots before you read.'},
+  longvowel:{t:'Long and short sounds', s:'Stretch the long vowels: ا و ي.'},
+  ending:{t:'Word endings', s:'Read right to the last letter.'},
+  guess:{t:'Slow down and sound it out', s:'Read every letter, not just the first one.'},
+  omission:{t:'Skipped a word', s:'Follow along with your finger.'},
+  other:{t:'Tricky word', s:'Listen, then try it once more.'},
+};
+const TRICKY = /[ثذظضصطقعغح]/;
+
+/* ---------- Simulated class ---------- */
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+const rnd=mulberry32(20261217);
+const NAMES=[['Maryam','مَرْيَم'],['Lana','لانا'],['Omar','عُمَر'],['Yousef','يُوسُف'],['Zaid','زَيْد'],['Hala','هَالَة'],['Karim','كَرِيم'],['Noor','نُور'],['Faris','فَارِس'],['Reem','رِيم'],['Adam','آدَم'],['Sara','سَارَة'],['Hamza','حَمْزَة'],['Layla','لَيْلَى'],['Tariq','طَارِق'],['Dana','دَانَة'],['Ali','عَلِيّ'],['Jana','جَنَى'],['Khaled','خَالِد'],['Salma','سَلْمَى'],['Rayan','رَيَّان'],['Mira','مِيرَا'],['Saif','سَيْف'],['Tala','تَالَا']];
+const ERR_KEYS=['dialect','emphatic','dots','longvowel','ending','guess','omission'];
+const ERR_W=[30,22,9,12,11,9,7];
+const HUES=['#ffc83d','#5ec2ff','#ff8a7a','#8be0b9','#c6b5ff','#ffb36b'];
+function pickW(){let s=ERR_W.reduce((a,b)=>a+b),r=rnd()*s;for(let i=0;i<ERR_KEYS.length;i++){r-=ERR_W[i];if(r<=0)return ERR_KEYS[i]}return 'other'}
+const BENCH=60;
+const students=NAMES.map(([en,ar],k)=>{
+  const ab=0.35+rnd()*0.9, boy=Math.round(22+ab*48+rnd()*6), g=Math.round(4+rnd()*16+(ab>1?4:0)), now=boy+g;
+  const acc=Math.min(99,Math.round(84+ab*11+rnd()*4));
+  const hist=[boy,Math.round(boy+g*.25),Math.round(boy+g*.55),Math.round(boy+g*.8),now];
+  const errs={}; const n=Math.round(8+(1.3-ab)*30+rnd()*6);
+  for(let i=0;i<n;i++){const c=pickW();errs[c]=(errs[c]||0)+1}
+  const level=Math.max(4,Math.min(11,Math.round(5+ab*4+(rnd()-.5)*2)));
+  return {id:k,en,ar,now,acc,hist,errs,level,hue:HUES[k%HUES.length],live:false,last:null};
+});
+function status(s){ if(s.now<BENCH*.75||s.acc<90) return ['crit','Needs support']; if(s.now<BENCH||s.acc<93) return ['warn','Watch']; return ['good','On track']; }
+function topErr(s){const e=Object.entries(s.errs).sort((a,b)=>b[1]-a[1]);return e.length?e[0][0]:null}
+
+/* ---------- Claude capabilities (with browser fallbacks) ---------- */
+let tts=null, dict=null, sample=null;
+const cl=window.claude;
+if(cl&&cl.use){
+  cl.use('tts').then(t=>{tts=t; if(t) t.onState(e=>{ if(e.state==='idle'){ speaking=false; setWave(false); if(onSpeakEnd){const f=onSpeakEnd;onSpeakEnd=null;f(e.reason)} } }); t&&t.onPosition&&t.onPosition(e=>{ if(onPos) onPos(e) }); }).catch(()=>{});
+  cl.use('dictation').then(d=>{dict=d; if(d){ d.onPartial(e=>{partial=e.text; onHeard()}); d.onFinal(e=>{finalTxt+=e.text; partial=''; onHeard()}); d.onState(e=>{ if(e.state==='idle'&&session&&session.mode==='mic'){ if(e.reason&&!['stopped','viewer_stopped'].includes(e.reason)) noteMicReason(e.reason); finish(); } }); } }).catch(()=>{});
+  cl.use('sample').then(s=>{sample=s}).catch(()=>{});
+}
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+let speaking=false, onSpeakEnd=null, onPos=null;
+
+/* ---------- Student state ---------- */
+const $=id=>document.getElementById(id);
+let cur=PASSAGES[1], toks=[], tk='full', session=null, partial='', finalTxt='', lastOps=null, starsTotal=42, done=2;
+function sentenceOf(){ let s=0; return toks.map(t=>{ const r=s; if(/[.!؟?»]$/.test(t.disp)) s++; return r; }); }
+
+function showText(t){ // tashkeel modes
+  if(tk==='none') return stripDiacritics(t.disp);
+  if(tk==='smart') return (TRICKY.test(t.n)||t.n.length>=6)? t.disp : stripDiacritics(t.disp);
+  return t.disp;
+}
+function renderShelf(){
+  $('shelf').innerHTML=PASSAGES.map(p=>`<button class="book" data-id="${p.id}" aria-pressed="${p===cur}"><span class="cv">${COVERS[p.id]}</span><span class="bt"><b>${p.title}</b><span class="lvl">Level ${p.level}</span></span></button>`).join('');
+}
+function renderPassage(states){
+  $('passage').innerHTML=toks.map((t,i)=>{ const st=states&&states[i]; return `<span class="w ${st?st.c:''}" data-i="${t.i}"${st&&st.tip?` data-tip="${st.tip}"`:''}>${showText(t)}</span>`; }).join(' ');
+}
+function load(p){
+  stopAll(); cur=p; toks=tokenizePassage(p.text); lastOps=null;
+  $('title').textContent=stripDiacritics(p.title)===p.title?p.title:p.title;
+  renderShelf(); renderPassage(); setProg(0); $('heard').innerHTML='<b>Heard</b>';
+  $('result').classList.remove('on'); step('listen');
+}
+function setProg(x){ $('prog').style.width=(x*100)+'%'; }
+function step(s){ const order=['pick','listen','read','practise']; const k=order.indexOf(s); document.querySelectorAll('#steps li').forEach((li,i)=>{ li.className=i<k?'done':i===k?'now':''; }); }
+function setWave(on){ $('wave').classList.toggle('on',on); }
+function toast(m){ const t=$('toast'); t.textContent=m; t.classList.add('on'); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove('on'),3200); }
+
+/* live states while reading: everything up to the last reached word is coloured, the next word is highlighted */
+function liveStates(ops){
+  const st=[]; let last=-1;
+  ops.forEach(o=>{ if(!o.ref||o.type==='nr') return; const i=o.ref.i; st[i]={c:o.type==='ok'?'ok':o.type}; last=Math.max(last,i); });
+  // passage indexes are token positions
+  const idx=toks.findIndex(t=>t.i>last); if(idx>=0) st[toks[idx].i]={c:'cur'};
+  return {st,last};
+}
+function mapByTok(stByI){ return toks.map(t=>stByI[t.i]); }
+function hearText(){ return (finalTxt+' '+partial).trim(); }
+function onHeard(){
+  if(!session) return;
+  const txt=hearText();
+  $('heard').innerHTML='<b>Heard</b>'+escapeHtml(txt.split(/\s+/).slice(-14).join(' '));
+  const ops=align(toks,tokenizeTranscript(txt)); lastOps=ops;
+  const {st,last}=liveStates(ops); const prev=session.last??-1;
+  renderPassage(mapByTok(st));
+  if(last>prev){ const el=$('passage').querySelector(`[data-i="${last}"]`); el&&el.classList.add('pop'); session.last=last; }
+  const reachedK=toks.filter(t=>t.i<=last).length; setProg(reachedK/toks.length);
+  if(reachedK===toks.length && session.mode==='mic') setTimeout(()=>{ if(session&&session.mode==='mic') stopMic(); },900);
+}
+function escapeHtml(s){return s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+
+/* ---------- Listen first (model reading) ---------- */
+function sentences(){ const so=sentenceOf(); const out=[]; toks.forEach((t,k)=>{ (out[so[k]]=out[so[k]]||[]).push(t); }); return out; }
+function listen(){
+  if(speaking){ stopAll(); return; }
+  stopAll(); step('listen');
+  const sents=sentences();
+  const lines=sents.map(ws=>({text:ws.map(w=>w.disp).join(' '), language:'ar', rate:0.8}));
+  karaoke(sents.map(ws=>ws.map(w=>({tok:w}))), lines, ()=>{ renderPassage(); step('read'); $('note').textContent='Your turn. Tap the red button and read aloud.'; }, 'model');
+}
+/* Speak lines and move a highlight word by word (estimated from letters heard) */
+function karaoke(sentWords, lines, end, kind){
+  speaking=true; setWave(true); $('listen').querySelector('span').style.background=kind==='model'?'var(--sun)':'';
+  const est=ws=>{ let acc=0; return ws.map(w=>{ const L=stripDiacritics(w.say||w.tok.disp).length; acc+=L*95+140; return acc; }); };
+  const marks=sentWords.map(est);
+  let curLine=0, shown=-1;
+  const flat=[]; sentWords.forEach((ws,li)=>ws.forEach((w,k)=>flat.push({li,k,w})));
+  const reveal=(li,ms)=>{ let n=-1; flat.forEach((f,j)=>{ if(f.li<li || (f.li===li && marks[li][f.k]-200<=ms)) n=j; }); while(shown<n){ shown++; tick(flat[shown].w, kind); } };
+  const fin=()=>{ reveal(sentWords.length,0); speaking=false; setWave(false); $('listen').querySelector('span').style.background=''; onPos=null; end&&end(); };
+  if(tts){
+    onPos=e=>{ curLine=e.line; reveal(e.line,e.ms); };
+    onSpeakEnd=reason=>{ if(reason==='completed') fin(); else { speaking=false; setWave(false); $('listen').querySelector('span').style.background=''; if(reason==='not_granted'||reason==='unavailable') toast('Reading aloud is switched off for this page.'); } };
+    tts.speak(lines.map((l,i)=>({...l,id:'l'+i})),{language:'ar'}).catch(e=>{ speaking=false; setWave(false); if(e&&e.code==='no_gesture') toast('Tap again to hear it.'); else if(e&&e.code!=='stopped'){ toast('Voice unavailable, showing the reading silently.'); silent(); } });
+    return;
+  }
+  const silent=()=>{ speaking=true; setWave(true); let li=0; const t0=performance.now(); const tot=marks.map(m=>m[m.length-1]); const iv=setInterval(()=>{ if(!speaking){clearInterval(iv);return} let ms=performance.now()-t0; let l=0; while(l<tot.length && ms>tot[l]){ ms-=tot[l]; l++; } if(l>=tot.length){ clearInterval(iv); fin(); return; } reveal(l,ms); },80); stopTimer=()=>clearInterval(iv); };
+  if('speechSynthesis' in window && speechSynthesis.getVoices().some(v=>/^ar/i.test(v.lang))){
+    const v=speechSynthesis.getVoices().find(v=>/^ar/i.test(v.lang)); let li=0;
+    const next=()=>{ if(!speaking) return; if(li>=lines.length){ fin(); return; } const u=new SpeechSynthesisUtterance(lines[li].text); u.voice=v; u.lang=v.lang; u.rate=0.85; const my=li; let t0; u.onstart=()=>{ t0=performance.now(); const iv=setInterval(()=>{ if(!speaking||li!==my){clearInterval(iv);return} reveal(my,performance.now()-t0); },80); }; u.onend=()=>{ li++; next(); }; speechSynthesis.speak(u); };
+    next(); return;
+  }
+  toast('No Arabic voice on this device, so the reading plays silently.'); silent();
+}
+let stopTimer=null;
+function tick(w,kind){
+  const i=w.tok&&w.tok.i;
+  if(kind==='model'){ const el=$('passage').querySelector(`[data-i="${i}"]`); $('passage').querySelectorAll('.w.cur').forEach(e=>e.classList.remove('cur')); el&&el.classList.add('cur'); return; }
+  if(kind==='sim'){ finalTxt+=' '+w.say; onHeard(); }
+}
+
+/* ---------- Demo child (simulated reading) ---------- */
+function simScript(){
+  const used=new Set(); const sents=[]; const so=sentenceOf();
+  toks.forEach((t,k)=>{
+    const m=(!used.has(t.n)&&cur.sim[t.n])?cur.sim[t.n]:null; if(m) used.add(t.n);
+    const arr=(sents[so[k]]=sents[so[k]]||[]);
+    const plain=t.disp.replace(PUNCT,'');
+    if(m&&m.omit) return;
+    if(m&&m.selfcorrect) arr.push({tok:t,say:m.selfcorrect});
+    arr.push({tok:t,say:m&&m.sub?m.sub:plain});
+    if(m&&m.repeat) arr.push({tok:t,say:plain});
+  });
+  return sents.filter(Boolean);
+}
+function simulate(){
+  if(session){ stopAll(); return; }
+  stopAll(); begin('sim');
+  const sents=simScript();
+  const lines=sents.map(ws=>({text:ws.map(w=>w.say).join(' '), language:'ar', rate:0.72, voice:'airy'}));
+  $('note').textContent='A demo child is reading, with a few typical mistakes. Listen for them.';
+  karaoke(sents, lines, ()=>finish(), 'sim');
+}
+
+/* ---------- Microphone ---------- */
+let rec=null;
+function noteMicReason(r){
+  const m={not_granted:'Microphone is off for this page. Turn it on in the page’s Permissions menu, or try Demo child.',unavailable:'Dictation is not available on this account here. Try Demo child, or open the page in Chrome.',dismissed:'Tap the red button again and choose Allow.',rate_limited:'The mic is busy. Try again in a moment.',upstream_error:'The microphone stopped unexpectedly. Try again.',no_gesture:'Tap the red button to start.'};
+  $('note').textContent=m[r]||'The microphone could not start.';
+}
+function micClick(){
+  if(session&&session.mode==='mic'){ stopMic(); return; }
+  stopAll();
+  if(dict){
+    // start() must be called synchronously from the click
+    const p=dict.start({language:'ar'});
+    begin('mic'); $('note').textContent='Listening… read the story aloud. Tap again when you finish.';
+    p.catch(e=>{ const c=e&&e.code;
+      if(c==='unavailable'){ dict.start().catch(e2=>{ noteMicReason(e2&&e2.code); endSession(); }); return; }
+      noteMicReason(c); endSession(); });
+    return;
+  }
+  if(SR){
+    rec=new SR(); rec.lang='ar-SA'; rec.continuous=true; rec.interimResults=true;
+    rec.onresult=e=>{ let f='',p=''; for(let i=0;i<e.results.length;i++){ (e.results[i].isFinal?(f+=' '+e.results[i][0].transcript):(p+=' '+e.results[i][0].transcript)); } finalTxt=f; partial=p; onHeard(); };
+    rec.onerror=e=>{ $('note').textContent=e.error==='not-allowed'?'The browser blocked the microphone. Allow it in the address bar, or try Demo child.':'Speech recogniser: '+e.error; };
+    rec.onend=()=>{ if(session&&session.mode==='mic') finish(); };
+    try{ rec.start(); begin('mic'); $('note').textContent='Listening… read the story aloud. Tap again when you finish.'; }catch(e){ $('note').textContent='The microphone could not start here. Try Demo child.'; }
+    return;
+  }
+  $('note').textContent='This browser can’t listen. Open the page in Chrome, or tap Demo child to see a reading.';
+}
+function stopMic(){ if(dict&&dict.active()) dict.stop().catch(()=>{}); else if(rec){ try{rec.stop()}catch(e){} } else finish(); }
+
+/* ---------- Session lifecycle ---------- */
+function begin(mode){
+  session={mode,t0:performance.now(),last:-1}; finalTxt=''; partial=''; lastOps=null;
+  $('result').classList.remove('on'); renderPassage(mapByTok({[toks[0].i]:{c:'cur'}})); setProg(0); step('read');
+  $('mic').classList.toggle('live',mode==='mic'); setWave(true);
+  $('sim').querySelector('span').style.background=mode==='sim'?'var(--sky)':'';
+}
+function endSession(){ session=null; $('mic').classList.remove('live'); setWave(false); $('sim').querySelector('span').style.background=''; }
+function stopAll(){
+  if(tts&&tts.active&&tts.active()) tts.stop().catch(()=>{});
+  if('speechSynthesis' in window) speechSynthesis.cancel();
+  if(stopTimer){stopTimer();stopTimer=null}
+  onSpeakEnd=null; onPos=null; speaking=false;
+  if(dict&&dict.active&&dict.active()) dict.stop().catch(()=>{});
+  if(rec){ try{rec.abort()}catch(e){} rec=null; }
+  endSession(); $('listen').querySelector('span').style.background='';
+}
+function finish(){
+  if(!session) return;
+  const s=session; endSession();
+  const ops=lastOps||align(toks,tokenizeTranscript(hearText()));
+  const reached=ops.filter(o=>o.ref&&o.type!=='nr').length;
+  if(reached<2){ $('note').textContent='I didn’t hear enough to score. Try again, a little closer to the mic.'; renderPassage(); return; }
+  const errs=ops.filter(o=>o.type==='sub'||o.type==='omit');
+  const secs= s.mode==='sim' ? reached/cur.pace*60 : (performance.now()-s.t0)/1000;
+  const acc=Math.round((reached-errs.length)/reached*1000)/10;
+  const wcpm=Math.round((reached-errs.length)/secs*60);
+  const fin=[]; ops.forEach(o=>{ if(!o.ref) return; if(o.type==='ok') fin[o.ref.i]={c:'ok'}; else if(o.type==='nr') fin[o.ref.i]={c:'nr'}; else { const c=classify(o); fin[o.ref.i]={c:o.type,tip:o.type==='omit'?'Skipped':`You said ${o.hyp}`}; fin[o.ref.i].cat=c.cat; } });
+  renderPassage(mapByTok(fin)); setProg(1);
+  showResult({ops,errs,acc,wcpm,secs,reached});
+  updateLive({ops,errs,acc,wcpm});
+}
+function showResult(r){
+  const n=r.acc>=97?3:r.acc>=90?2:1; starsTotal+=n; done=Math.min(3,done+1);
+  $('starCount').innerHTML=`${starsTotal} <span>stars</span>`;
+  $('goalArc').style.strokeDashoffset=251-251*done/3; $('goalTxt').textContent=`${done} of 3 stories`; $('goalSub').textContent=done>=3?'Goal complete. Brilliant!':'One more to finish today';
+  const star='<svg viewBox="0 0 24 24"><path d="m12 2 3 6.5 7 .8-5.2 4.8 1.4 7L12 17.6 5.8 21l1.4-7L2 9.3l7-.8z" fill="#ffc83d" stroke="#e5a400" stroke-width="1"/></svg>';
+  $('stars').innerHTML=star+star+star;
+  $('rTitle').textContent=n===3?'Superstar reading!':n===2?'Great reading!':'Good try, keep going!';
+  $('rSub').textContent=`You read ${r.reached-r.errs.length} of ${r.reached} words correctly.`;
+  $('rKpis').innerHTML=[[r.wcpm,'words per minute'],[r.acc+'%','accuracy'],[fmtT(r.secs),'reading time']].map(([b,s])=>`<div class="kpi"><b>${b}</b><span>${s}</span></div>`).join('');
+  const groups={}; r.errs.forEach(o=>{ const c=classify(o); (groups[c.cat]=groups[c.cat]||[]).push(o); });
+  const items=Object.entries(groups).slice(0,3).map(([cat,os])=>{ const o=os[0]; return `<button class="chip" data-say="${escapeHtml(o.ref.disp)}"><span class="ar">${o.ref.disp.replace(PUNCT,'')}</span><span><b>${KID[cat].t}</b><small>${KID[cat].s}</small></span></button>`; }).join('');
+  $('rPractise').innerHTML=items?`<p style="margin-bottom:8px">Tap a word to hear it, then say it back.</p><div class="practise">${items}</div>`:'';
+  $('result').classList.add('on'); step('practise');
+  setTimeout(()=>$('stars').querySelectorAll('svg').forEach((s,i)=>{ if(i<n) setTimeout(()=>s.classList.add('lit'),i*260); }),150);
+  confetti();
+}
+function fmtT(t){const m=Math.floor(t/60),s=Math.round(t%60);return `${m}:${String(s).padStart(2,'0')}`}
+function confetti(){
+  if(matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const c=$('confetti'); const cols=['#ffc83d','#ff5e4d','#5ec2ff','#19b58a','#3346d3'];
+  c.innerHTML=Array.from({length:44},(_,i)=>`<i style="left:${Math.random()*100}%;background:${cols[i%5]};animation-delay:${Math.random()*.6}s;animation-duration:${1.8+Math.random()*1.4}s"></i>`).join('');
+  setTimeout(()=>c.innerHTML='',3600);
+}
+function sayWord(w){
+  if(tts){ tts.speak(w,{language:'ar',rate:0.75}).catch(()=>{}); return; }
+  if('speechSynthesis' in window){ const v=speechSynthesis.getVoices().find(v=>/^ar/i.test(v.lang)); if(v){ const u=new SpeechSynthesisUtterance(w); u.voice=v; u.lang=v.lang; u.rate=.8; speechSynthesis.speak(u); return; } }
+  toast('No Arabic voice available here.');
+}
+
+/* ---------- Tutor ---------- */
+let sel=0;
+function updateLive(r){
+  const m=students[0]; const counts={}; r.errs.forEach(o=>{ const c=classify(o).cat; counts[c]=(counts[c]||0)+1; });
+  m.live=true; m.last={...r, passage:cur, ops:r.ops};
+  m.now=r.wcpm; m.acc=Math.round(r.acc); m.hist=[...m.hist.slice(1),r.wcpm];
+  Object.entries(counts).forEach(([k,v])=>m.errs[k]=(m.errs[k]||0)+v);
+  renderTutor();
+}
+function spark(vals,col){
+  const w=100,h=30,mn=Math.min(...vals,BENCH)-4,mx=Math.max(...vals,BENCH)+4;
+  const x=i=>i/(vals.length-1)*(w-6)+3, y=v=>h-3-(v-mn)/(mx-mn)*(h-6);
+  return `<svg class="spark" viewBox="0 0 ${w} ${h}"><line x1="0" x2="${w}" y1="${y(BENCH)}" y2="${y(BENCH)}" stroke="var(--line)" stroke-dasharray="3 3"/><polyline points="${vals.map((v,i)=>x(i)+','+y(v)).join(' ')}" fill="none" stroke="${col}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="${x(vals.length-1)}" cy="${y(vals[vals.length-1])}" r="3" fill="${col}"/></svg>`;
+}
+function renderTutor(){
+  const med=a=>{const s=[...a].sort((x,y)=>x-y);return s[Math.floor(s.length/2)]};
+  const nowMed=med(students.map(s=>s.now)), boyMed=med(students.map(s=>s.hist[0]));
+  const on=students.filter(s=>status(s)[0]==='good').length;
+  const dial=students.filter(s=>topErr(s)==='dialect'||topErr(s)==='emphatic');
+  const gap=BENCH-nowMed;
+  $('tHeadline').textContent= gap>0 ? `Class 3B reads ${gap} wcpm below benchmark, and letter-sound swaps are the main reason` : 'Class 3B is at benchmark; letter-sound swaps are the main remaining error';
+  $('metrics').innerHTML=[
+    ['Median fluency',`${nowMed}`,`<span class="up">+${nowMed-boyMed}</span> since September`],
+    ['On track',`${on}/${students.length}`,`benchmark ${BENCH} wcpm`],
+    ['Median accuracy',`${med(students.map(s=>s.acc))}%`,'90% is the instructional floor'],
+    ['Need support',`${students.filter(s=>status(s)[0]==='crit').length}`,'flagged for small-group work'],
+  ].map(([a,b,c])=>`<div class="metric"><span>${a}</span><b>${b}</b><small>${c}</small></div>`).join('');
+  $('iTitle').textContent=`${dial.length} readers swap Standard letters for dialect or plain sounds`;
+  $('iText').innerHTML=`Most often they say <bdi class="ar">د</bdi> for <bdi class="ar">ذ</bdi> and <bdi class="ar">ت</bdi> for <bdi class="ar">ث</bdi>, then a plain <bdi class="ar">س</bdi> for the heavy <bdi class="ar">ص</bdi>. A short story packed with these sounds, read twice this week, is the fastest fix.`;
+  $('rows').innerHTML=students.map(s=>{ const [k,l]=status(s); return `<button class="row" data-s="${s.id}" aria-pressed="${s.id===sel}"><span class="who"><i style="background:${s.hue};color:#2b2240">${s.ar.slice(0,1)}</i><span>${s.en}${s.live?'<span class="live">just read</span>':''}<small>${KID[topErr(s)]?CATS[topErr(s)].label:''}</small></span></span><span>L${s.level}</span>${spark(s.hist,k==='good'?'var(--ok)':k==='warn'?'#e0a100':'var(--coral)')}<span>${s.acc}%</span><span class="st ${k}">${l}</span></button>`; }).join('');
+  renderDetail();
+}
+function renderDetail(){
+  const s=students[sel]; const [k,l]=status(s);
+  const tot=Object.values(s.errs).reduce((a,b)=>a+b,0)||1;
+  const bars=Object.entries(s.errs).sort((a,b)=>b[1]-a[1]).map(([c,v])=>`<div class="bar"><div><div class="t"><span>${CATS[c].label}</span></div><div class="tr"><i style="width:${Math.round(v/tot*100)}%"></i></div></div><b>${v}</b></div>`).join('');
+  const te=topErr(s);
+  let rec='';
+  if(s.last){ const L=s.last; const errs=L.errs.map(o=>`<li><bdi class="ar">${o.ref.disp.replace(PUNCT,'')}</bdi> ${o.type==='omit'?'skipped':`read as <bdi class="ar">${escapeHtml(o.hyp)}</bdi>`}</li>`).join('');
+    rec=`<div class="rec"><b>Just now: ${stripDiacritics(L.passage.title)} (L${L.passage.level})</b>${L.wcpm} wcpm · ${L.acc}% accurate${errs?`<ul style="margin:6px 0 0;padding-inline-start:18px">${errs}</ul>`:'<br>No errors'}</div>`; }
+  $('detail').innerHTML=`<h2>${s.en} <span class="ar" style="font-size:20px;color:var(--soft)">${s.ar}</span></h2><p class="sub">Level ${s.level} · ${s.now} wcpm · ${s.acc}% accuracy · <span class="st ${k}">${l}</span></p>
+   ${rec}
+   <h3 style="font-size:15px;margin-top:16px">Error pattern this term</h3><div class="bars">${bars}</div>
+   ${te?`<div class="rec"><b>Next step</b>${CATS[te].tip}</div>`:''}
+   <div class="btns" style="justify-content:flex-start;margin-top:14px"><button class="btn main" id="assign">Assign practice</button><button class="btn" id="msgParent">Message parent</button></div>
+   <div class="gen" id="gen"></div>`;
+}
+const SAMPLE_GEN={title:'ذِئْبٌ ذَكِيٌّ', passage:'ذَهَبَ ذِئْبٌ ذَكِيٌّ إِلَى الْغَابَةِ. رَأَى ذُبَابَةً تَطِيرُ فَوْقَ الذُّرَةِ. قَالَ الذِّئْبُ: «هَذَا طَعَامٌ لَذِيذٌ!» ثُمَّ أَخَذَ ثَلَاثَ ثَمَرَاتٍ وَعَادَ إِلَى بَيْتِهِ.', focus:['ذَهَبَ','ذِئْبٌ','ثَلَاثَ','ثَمَرَاتٍ']};
+async function genStory(){
+  const box=document.getElementById('gen'); if(!box) return;
+  box.innerHTML='<p class="skeleton">Writing a short story for this group…</p>';
+  let g=null;
+  if(sample){
+    try{ g=await sample.json(`Write a short Modern Standard Arabic reading passage for Grade 3 children (about 40 words, 4 or 5 sentences) that repeats words containing ذ and ث, to practise the Standard sounds that dialect speakers swap for د and ت. Fully vowel it with tashkeel. Child-friendly and positive. Return JSON: {"title": string (vowelled Arabic), "passage": string (vowelled Arabic), "focus": array of 4 target words from the passage}.`,{modelTier:'quick'}); }catch(e){ g=null; }
+  }
+  const fromClaude=!!(g&&g.passage);
+  if(!fromClaude) g=SAMPLE_GEN;
+  box.innerHTML='';
+  const h=document.createElement('h3'); h.style.fontSize='15px'; h.textContent='Practice story: '; const t=document.createElement('span'); t.className='ar'; t.textContent=String(g.title||''); h.appendChild(t);
+  const p=document.createElement('div'); p.className='ar'; p.textContent=String(g.passage||'');
+  const f=document.createElement('p'); f.style.cssText='font-size:13px;color:var(--soft);margin:0'; f.textContent=(fromClaude?'Written by Claude just now. ':'Sample story. ')+'Target words: '+(Array.isArray(g.focus)?g.focus.join('، '):'');
+  box.append(h,p,f);
+}
+
+/* ---------- Events ---------- */
+$('shelf').addEventListener('click',e=>{ const b=e.target.closest('.book'); if(b) load(PASSAGES.find(p=>p.id===b.dataset.id)); });
+document.querySelectorAll('[data-tk]').forEach(b=>b.addEventListener('click',()=>{ tk=b.dataset.tk; document.querySelectorAll('[data-tk]').forEach(x=>x.setAttribute('aria-pressed',x===b)); const cls=[...$('passage').children].map(el=>({c:el.className.replace('w','').trim(),tip:el.dataset.tip})); renderPassage(toks.map((t,k)=>cls[k]&&cls[k].c?cls[k]:null)); }));
+$('listen').addEventListener('click',listen);
+$('sim').addEventListener('click',simulate);
+$('mic').addEventListener('click',micClick);
+$('again').addEventListener('click',()=>load(cur));
+$('review').addEventListener('click',()=>$('result').classList.remove('on'));
+$('next').addEventListener('click',()=>load(PASSAGES[(PASSAGES.indexOf(cur)+1)%PASSAGES.length]));
+$('rPractise').addEventListener('click',e=>{ const c=e.target.closest('[data-say]'); if(c) sayWord(c.dataset.say); });
+$('rows').addEventListener('click',e=>{ const r=e.target.closest('.row'); if(!r) return; sel=+r.dataset.s; document.querySelectorAll('.row').forEach(x=>x.setAttribute('aria-pressed',x===r)); renderDetail(); });
+$('detail').addEventListener('click',e=>{ if(e.target.id==='assign'){ toast(`Practice assigned to ${students[sel].en}. It appears on their reading shelf tomorrow.`); } if(e.target.id==='msgParent'){ toast('A summary in Arabic and English is ready to send to the parent (prototype).'); } });
+$('genBtn').addEventListener('click',()=>{ if(!document.getElementById('gen')) renderDetail(); genStory(); document.getElementById('detail').scrollIntoView({behavior:'smooth',block:'nearest'}); });
+function show(v){ $('student').classList.toggle('on',v==='student'); $('tutor').classList.toggle('on',v==='tutor'); $('toStudent').setAttribute('aria-pressed',v==='student'); $('toTutor').setAttribute('aria-pressed',v==='tutor'); if(v==='tutor') renderTutor(); else stopAll(); if(location.hash!=='#'+v) history.replaceState(null,'','#'+v); }
+$('toStudent').addEventListener('click',()=>show('student'));
+$('toTutor').addEventListener('click',()=>{ stopAll(); show('tutor'); });
+if('speechSynthesis' in window) speechSynthesis.getVoices();
+load(cur); step('pick'); renderTutor();
+show(location.hash==='#tutor'?'tutor':'student');
+}
+</script>
+</body></html>
