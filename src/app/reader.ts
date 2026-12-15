@@ -522,8 +522,9 @@ async function runSim(): Promise<void> {
 
 /* ---------------- live microphone ---------------- */
 // Talaqa listens through the cloud (lib/cloud.ts, ElevenLabs realtime speech-to-text): words come
-// back as fast as they are spoken. Where that isn't set up or fails, it uses its own on-device model
-// (lib/ears.ts), and if that can't run either, the browser's recogniser.
+// back as fast as they are spoken. Where that isn't set up or fails, it uses the browser's recogniser
+// (Chrome, Edge, Safari), which is also quick. Only a browser without one (Firefox) uses Talaqa's
+// on-device model (lib/ears.ts): a 31 MB download, slower and less accurate.
 let earsWaiting = false;
 
 function runLive(): void {
@@ -531,15 +532,22 @@ function runLive(): void {
   if (frameBlocksMic()) return showMicProblem("frame");
   if (cloudSupported() || earsSupported()) primeAudio(); // inside the tap, for Safari
   if (cloudSupported()) return void runCloud();
-  if (earsSupported()) return void runEars();
-  runBrowserLive();
+  runFallback();
 }
 
-/** Gets ready for the next read: a pass for the cloud listener, or the on-device model where there's none. */
+/** The listener to use when the cloud one isn't available. */
+function runFallback(): void {
+  if (!micProblem()) return runBrowserLive();
+  if (earsSupported()) return void runEars();
+  runBrowserLive(); // says why the microphone can't be used
+}
+
+/** Gets ready for the next read: a pass for the cloud listener, or the on-device model where nothing else can listen. */
 function prepareListener(): void {
   if (!R) return;
-  if (!cloudSupported()) return preloadEars();
-  void prefetchPass(R.mode === "student").then(() => { if (!cloudSupported()) preloadEars(); });
+  const ears = () => { if (!cloudSupported() && micProblem()) preloadEars(); };
+  if (!cloudSupported()) return ears();
+  void prefetchPass(R.mode === "student").then(ears);
 }
 
 async function runCloud(): Promise<void> {
@@ -557,9 +565,8 @@ async function runCloud(): Promise<void> {
       if (session !== my) return;
       stopSession(true);
       setScreen("read");
-      if (why === "unavailable") toast(L("The fast listener isn't reachable right now, so Talaqa's on-device listener is used.", "المستمع السريع غير متاح الآن، لذلك يُستخدم مستمع «طلاقة» على الجهاز."));
-      if (earsSupported()) void runEars();
-      else runBrowserLive();
+      if (why === "unavailable") toast(L("The fast listener isn't reachable right now, so another listener is used. Start reading again.", "المستمع السريع غير متاح الآن، لذلك يُستخدم مستمع آخر. ابدأ القراءة من جديد."));
+      runFallback();
     },
     (speaking) => { if (session === my) { my.voice = speaking; showVoice(); } },
   );
@@ -936,7 +943,7 @@ export const readerActions: Record<string, (a: HTMLElement) => void> = {
   qsay: () => { const res = R?.result; if (R && res?.quiz) void speak(res.book.quiz[res.quiz.i].q, R.buddy); },
   qev: () => { const res = R?.result, q = res?.quiz && res.book.quiz[res.quiz.i]; if (R && res && q?.ev) void speak(evSentence(res.book.body, q.ev), R.buddy); },
   qretry: () => { const res = R?.result; if (res) void (res.readId ? saveAnswers(res) : saveRead(res)); },
-  qreread: () => { stopSpeaking(); if (!R) return; R.result = null; setScreen("read"); preloadEars(); },
+  qreread: () => { stopSpeaking(); if (!R) return; R.result = null; setScreen("read"); prepareListener(); },
   retrySave: () => { if (R?.result) void saveRead(R.result); },
   signout: () => { const f = R?.onSignOut; stopAll(); closeModal(); f?.(); },
 };

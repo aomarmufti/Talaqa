@@ -8,7 +8,7 @@ import { adminClient, corsHeaders, fail, HttpError, json } from "../_shared/http
 import { sessionStudent, sha256 } from "../_shared/session.ts";
 
 const MAX_SECONDS = 300;
-const PER_HOUR = { t: 60, s: 30, d: 10 } as const;
+const PER_HOUR = { t: 60, s: 30, d: 40 } as const; // a passage takes 1–3 minutes, and a pass is fetched ahead for each read
 const DEMO_PER_DAY = 300;
 
 Deno.serve(async (req) => {

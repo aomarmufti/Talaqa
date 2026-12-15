@@ -234,9 +234,11 @@ The in-app page `/app/#/privacy` explains to schools what is stored and where. I
 - The speech models were trained on adults and can quietly "correct" a misread into the real word (it
   sometimes hears دهب and writes ذهب), so some slips go unheard. A model fine-tuned on children reading
   Arabic is the next step.
-- The fast listener sends children's audio to ElevenLabs. The on-device fallback keeps it on the
-  device; the last fallback, the browser's recogniser, sends it to Google or Microsoft (Chrome, Edge)
-  or Apple (Safari). Schools should check that this fits their policy.
+- The fast listener sends children's audio to ElevenLabs. When it can't be used (no credit left on
+  the ElevenLabs account, say), the browser's recogniser takes over, which sends the audio to Google
+  or Microsoft (Chrome, Edge) or Apple (Safari). Only a browser with no recogniser (Firefox) uses the
+  on-device model, which keeps the audio on the device but is slower and less accurate. Schools
+  should check that this fits their policy.
 - ElevenLabs' accuracy on children reading Arabic hasn't been measured yet (see docs/speech-models.md).
 - Speech-to-text can't check short vowels or case endings yet. That needs phoneme-level scoring.
 - Benchmarks are provisional until Arabic reading norms by grade exist.
