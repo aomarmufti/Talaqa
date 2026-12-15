@@ -105,6 +105,15 @@ export function lev(a: string, b: string): number {
   return prev[n];
 }
 
+/**
+ * Connected speech: the ال after a vowel is silent (إِلَى السُّوقِ is said ila-s-sūq), so a recogniser
+ * may write the word with or without it. Either way the child read it.
+ */
+const noAl = (w: string) => w.replace(/^([وف]?)ال(?=..)/, "$1");
+export function same(r: string, h: string): boolean {
+  return r === h || noAl(r) === noAl(h);
+}
+
 export function sim(a: string, b: string): number {
   const L = Math.max(a.length, b.length) || 1;
   return 1 - lev(a, b) / L;
@@ -141,7 +150,7 @@ export function align(ref: Token[], hyp: string[]): Op[] {
   for (let i = 1; i <= n; i++) {
     for (let j = 1; j <= m; j++) {
       const r = ref[i - 1].n, h = hyp[j - 1];
-      const c = r === h ? 0 : 1 + (1 - sim(r, h)) * 0.85; // similar words prefer substitution
+      const c = same(r, h) ? 0 : 1 + (1 - sim(r, h)) * 0.85; // similar words prefer substitution
       let best = D[i - 1][j - 1] + c, b = 0;
       if (D[i - 1][j] + 1 < best) { best = D[i - 1][j] + 1; b = 1; }
       if (D[i][j - 1] + 0.9 < best) { best = D[i][j - 1] + 0.9; b = 2; }
@@ -159,7 +168,7 @@ export function align(ref: Token[], hyp: string[]): Op[] {
   while (i > 0 || j > 0) {
     const b = B[i][j];
     if (i > 0 && j > 0 && b === 0) {
-      ops.push({ type: ref[i - 1].n === hyp[j - 1] ? "ok" : "sub", ref: ref[i - 1], k: i - 1, hyp: hyp[j - 1], hi: j - 1 });
+      ops.push({ type: same(ref[i - 1].n, hyp[j - 1]) ? "ok" : "sub", ref: ref[i - 1], k: i - 1, hyp: hyp[j - 1], hi: j - 1 });
       i--; j--;
     } else if (i > 0 && (j === 0 || b === 1)) {
       ops.push({ type: "omit", ref: ref[i - 1], k: i - 1 });
@@ -170,6 +179,16 @@ export function align(ref: Token[], hyp: string[]): Op[] {
     }
   }
   ops.reverse();
+  // A word boundary heard in the wrong place (مَعًا فِي → "مع انف"): two misreads in a row whose letters,
+  // long vowels and the tanween n aside, match as a pair were read right.
+  const skel = (w: string) => w.replace(/[اويىهن]/g, "");
+  for (let x = 0; x + 1 < ops.length; x++) {
+    const a = ops[x], b = ops[x + 1];
+    if (a.type === "sub" && b.type === "sub") {
+      const want = skel(a.ref.n + b.ref.n);
+      if (want.length >= 3 && want === skel(a.hyp + b.hyp)) { (a as { type: string }).type = "ok"; (b as { type: string }).type = "ok"; }
+    }
+  }
   // Words after the last word actually reached are "not reached", not omissions.
   let lastReached = -1;
   ops.forEach((o, idx) => { if ("ref" in o && o.type !== "omit") lastReached = idx; });

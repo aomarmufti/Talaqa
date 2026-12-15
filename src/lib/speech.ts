@@ -58,7 +58,7 @@ export function speakWord(w: string): void {
   ensureVoice().then((ok) => { if (ok) say(w, { pitch: 1, rate: 0.75 }); else toast(noVoiceMsg()); });
 }
 
-/* ---------- Speech recognition: the browser's Arabic recogniser ---------- */
+/* ---------- Speech recognition: the browser's Arabic recogniser (fallback; see ears.ts) ---------- */
 interface SRResult { isFinal: boolean; 0: { transcript: string } }
 interface SREvent { resultIndex: number; results: ArrayLike<SRResult> }
 interface SR {
@@ -66,13 +66,12 @@ interface SR {
   onresult: ((e: SREvent) => void) | null;
   onerror: ((e: { error: string }) => void) | null;
   onend: (() => void) | null;
-  processLocally?: boolean;
   start(): void; stop(): void;
 }
+// SpeechRecognition.available() is deliberately not used: in Chromium builds without on-device
+// speech, calling it makes the browser close the tab.
 interface SRClass {
   new (): SR;
-  /** Chrome: whether an on-device model for these languages is installed. */
-  available?(o: { langs: string[]; processLocally: boolean }): Promise<string>;
 }
 const SRCtor: SRClass | undefined =
   (window as unknown as { SpeechRecognition?: SRClass }).SpeechRecognition ??
@@ -80,12 +79,19 @@ const SRCtor: SRClass | undefined =
 
 export type MicProblem = "browser" | "frame" | "denied" | "error";
 
-export function micProblem(): MicProblem | null {
-  if (!SRCtor) return "browser";
+/** Whether the page is in a frame that isn't allowed the microphone. */
+export function frameBlocksMic(): boolean {
   try {
     const fp = (document as unknown as { featurePolicy?: { allowsFeature(f: string): boolean } }).featurePolicy;
-    if (fp && !fp.allowsFeature("microphone")) return "frame";
+    if (fp && !fp.allowsFeature("microphone")) return true;
   } catch { /* ignore */ }
+  return false;
+}
+
+/** Problems with the browser's own recogniser, the fallback when Talaqa's on-device listener can't run. */
+export function micProblem(): MicProblem | null {
+  if (frameBlocksMic()) return "frame";
+  if (!SRCtor) return "browser";
   return null;
 }
 
@@ -129,20 +135,12 @@ export function listen(onText: (committed: string, interim: string) => void, onP
     onText(committed, "");
     try { rec.start(); } catch { /* already started */ }
   };
-  // Chrome's on-device Arabic model, where installed, answers faster than the server. Never wait long to find out.
-  const local: Promise<string> = Ctor.available
-    ? Promise.race([Ctor.available({ langs: ["ar-SA"], processLocally: true }).catch(() => ""), wait(250).then(() => "")])
-    : Promise.resolve("");
-  void local.then((st) => {
-    if (!active) return;
-    if (st === "available") { try { rec.processLocally = true; } catch { /* unsupported */ } }
-    try {
-      rec.start();
-    } catch {
-      active = false;
-      onProblem("frame");
-    }
-  });
+  try {
+    rec.start();
+  } catch {
+    active = false;
+    queueMicrotask(() => onProblem("frame"));
+  }
   return {
     stop() {
       active = false;

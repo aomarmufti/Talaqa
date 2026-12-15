@@ -56,10 +56,14 @@ everyday words into Quranic-sounding ones: it heard منطقياً and wrote ل�
 2. While a phrase is being read, it is re-read about four times a second, so words light up while the child speaks.
    A misread turns red only once two reads in a row agree on it, and a skipped word is marked only when the phrase ends.
 3. When the reader pauses, the phrase is read once more and locked in.
-4. Everything runs in a background thread on the device; no audio leaves it. If the model can't load, Talaqa falls
-   back to Claude's dictation inside the Claude viewer, or to the browser's own recogniser.
+4. Everything runs in a background thread on the device, and no audio leaves it. If the model can't load or keeps
+   failing, Talaqa falls back to the browser's own recogniser.
 
-The word matcher also accepts how Arabic is actually spoken. In connected speech, the ال after a vowel is silent
+The code is in `src/lib/ears.ts`. The connected-speech rules below are in the shared scoring module, so the
+server's saved score agrees with what the child saw. The original single-file prototype (`legacy/prototype.html`)
+has the same listener.
+
+The word matcher (`supabase/functions/_shared/scoring.ts`) also accepts how Arabic is actually spoken. In connected speech, the ال after a vowel is silent
 (إِلَى السُّوقِ is said *ila-s-sūq*). A tanween can also run into the next word (مَعًا فِي can come out as "مع انف").
 
 ## Next step

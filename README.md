@@ -34,7 +34,10 @@ legacy/           the original single-file prototype, kept for reference
 ```
 
 ### How a read is scored and stored
-1. The browser's speech recogniser turns the child's voice into text. **No audio is stored.**
+1. An open Arabic speech model (Moonshine tiny Arabic, about 31 MB, downloaded once and cached) turns
+   the child's voice into text **on the device**, in a Web Worker (`src/lib/ears.ts`). No audio leaves the
+   device or is stored. If the model can't load, the browser's own recogniser is used instead. See
+   [docs/speech-models.md](docs/speech-models.md) for how it was chosen.
 2. The browser scores the transcript live, so the words light up as the child reads.
 3. When the child finishes, the transcript goes to the `student` function. That function scores it
    again with the same module (`supabase/functions/_shared/scoring.ts`), and the server's result
@@ -151,10 +154,12 @@ The in-app page `/app/#/privacy` explains to schools what is stored and where. I
 - **Deletion:** deleting a child deletes all of that child's reads, and deleting a class deletes everything in it.
 
 ## Honest limits
-- The browser's speech recogniser is tuned for adults and may quietly "correct" dialect sounds, so
-  some slips go unheard. A speech model trained on children reading Arabic is the next step.
-- In Chrome and Edge, the browser sends audio to Google's or Microsoft's speech service; in Safari, to
-  Apple's. Schools should check that this fits their policy.
+- The speech model was trained on adults and can quietly "correct" a misread into the real word (it
+  sometimes hears دهب and writes ذهب), so some slips go unheard. A model fine-tuned on children reading
+  Arabic is the next step.
+- The model runs on the device. Only when it can't load does Talaqa fall back to the browser's
+  recogniser, which in Chrome and Edge sends audio to Google's or Microsoft's speech service, and in Safari
+  to Apple's. Schools should check that this fits their policy.
 - Speech-to-text can't check short vowels or case endings yet. That needs phoneme-level scoring.
 - Benchmarks are provisional until Arabic reading norms by grade exist.
 - Classroom noise: headsets and a quiet corner work best.

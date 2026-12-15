@@ -7,23 +7,37 @@ export interface WordState { cls: string; tip?: string }
 
 /**
  * States while a child is reading: each word turns green when heard right and red when misread,
- * up to where the reader is, never jumping ahead. `tentHi` is the index of the recogniser's last,
- * still-changing word: a match there turns green at once, but a mismatch waits until it settles,
- * since it is often a half-heard word.
+ * up to where the reader is, never jumping ahead.
+ *
+ * `tentHi` is the index of the first heard word that is still changing (the phrase being spoken).
+ * There a match turns green at once, but a misread turns red only once two reads in a row agree on
+ * it (`memo` carries the previous read's misreads), and a skipped word waits for the phrase to end:
+ * a half-heard phrase is often guessed wrong for a moment.
  */
-export function liveStates(tokens: Token[], ops: Op[], tentHi = Infinity): WordState[] {
+export function liveStates(tokens: Token[], ops: Op[], tentHi = Infinity, memo?: Set<string>): WordState[] {
   const st: WordState[] = tokens.map(() => ({ cls: "" }));
-  let lastRef = -1, gap = 0;
+  let lastRef = -1, gap = 0, lastSettled = -1;
   for (const o of ops) {
     if (o.type === "ins" || o.type === "nr") continue;
-    if (o.type === "ok" || o.type === "sub") { if (gap >= 4) break; gap = 0; lastRef = o.k; } else gap++;
+    if (o.type === "ok" || o.type === "sub") {
+      if (gap >= 4) break;
+      gap = 0; lastRef = o.k;
+      if (o.hi < tentHi) lastSettled = o.k;
+    } else gap++;
   }
+  const seen = new Set<string>();
   for (const o of ops) {
     if (o.type === "ins" || o.type === "nr" || o.k > lastRef) continue;
-    st[o.k] = o.type === "ok" ? { cls: "done ok" }
-      : o.type === "sub" ? (o.hi >= tentHi ? { cls: "" } : { cls: "done bad", tip: L(`Heard: ${o.hyp}`, `سُمعت: ${o.hyp}`) })
-      : { cls: "done omit", tip: L("Skipped", "متروكة") };
+    if (o.type === "ok") { st[o.k] = { cls: "done ok" }; continue; }
+    if (o.type === "sub") {
+      const open = o.hi >= tentHi, key = o.k + ":" + o.hyp;
+      if (open) seen.add(key);
+      st[o.k] = !open || memo?.has(key) ? { cls: "done bad", tip: L(`Heard: ${o.hyp}`, `سُمعت: ${o.hyp}`) } : { cls: "" };
+      continue;
+    }
+    st[o.k] = o.k > lastSettled ? { cls: "" } : { cls: "done omit", tip: L("Skipped", "متروكة") };
   }
+  if (memo) { memo.clear(); seen.forEach((x) => memo.add(x)); }
   if (lastRef >= 0) st[lastRef].cls = (st[lastRef].cls + " cur").trim();
   return st;
 }
