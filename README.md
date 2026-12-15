@@ -58,12 +58,16 @@ says when each word starts and ends). Each recording is found by the story's tex
 get Hala's voice in class too. Anything without a recording, such as a story a teacher wrote, uses the
 device's own Arabic voice, as before.
 
-To make or remake them you need an ElevenLabs API key with the **Text to Speech**, **Voices** and
-**Voice Generation** permissions, and Node 22.18 or later (it runs the TypeScript directly):
+To make or remake them you need Node 22.18 or later (it runs the TypeScript directly) and an
+ElevenLabs API key with the **Text to Speech** and **Voices** permissions. Designing the voice through
+the API also needs **Voice Generation** and a paid ElevenLabs plan. On the free plan, design her on
+elevenlabs.io (Voices → Voice Design, with the description in `scripts/hala-voice.ts`), save her as
+"Hala", and run `use Hala` instead of `design` and `create`:
 ```bash
 export ELEVENLABS_API_KEY=...            # Node's fetch also needs NODE_USE_ENV_PROXY=1 behind a proxy
 node scripts/hala-voice.ts design        # three previews in voice-previews/; listen to them
 node scripts/hala-voice.ts create <generated_voice_id>
+node scripts/hala-voice.ts use Hala        # or this, for a voice designed on the website
 node scripts/hala-voice.ts render        # records the demo and library stories; commit public/voice/hala/
 ```
 Run `render` again after changing a demo or library story: it records only what changed and removes the rest.

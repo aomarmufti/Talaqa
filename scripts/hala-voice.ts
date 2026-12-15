@@ -2,10 +2,12 @@
 //
 //   node scripts/hala-voice.ts design                    3 previews of Hala's voice → voice-previews/
 //   node scripts/hala-voice.ts create <generated_voice_id>   keep the preview you liked as Hala's voice
+//   node scripts/hala-voice.ts use <name or voice_id>    or use a voice designed on elevenlabs.io
 //   node scripts/hala-voice.ts render [--force]          record the stories → public/voice/hala/
 //
-// Needs ELEVENLABS_API_KEY with the Text to Speech, Voices (read and write) and Voice Generation
-// permissions. Recordings are static files; the app plays them and uses the device's own voice for
+// Needs ELEVENLABS_API_KEY with the Text to Speech and Voices permissions, plus Voice Generation
+// for design and create (which also need a paid plan; on the free plan, design Hala on the
+// website and pick her with use). Recordings are static files; the app plays them and uses the device's own voice for
 // anything without one (stories teachers write, for now).
 //
 // Hala is a new, designed voice. She is modelled on the way a real girl of about seven speaks
@@ -38,12 +40,12 @@ const PREVIEW_TEXT = DEMO_BOOKS[1].body;
 // How Hala reads: steady, a little slower than conversation, so a child can follow along.
 const VOICE_SETTINGS = { stability: 0.6, similarity_boost: 0.8, style: 0.1, use_speaker_boost: true, speed: 0.88 };
 
-async function api<T>(path: string, body: unknown): Promise<T> {
+async function api<T>(path: string, body?: unknown): Promise<T> {
   const key = process.env.ELEVENLABS_API_KEY;
   const r = await fetch(API + path, {
-    method: "POST",
+    method: body === undefined ? "GET" : "POST",
     headers: { "Content-Type": "application/json", ...(key ? { "xi-api-key": key } : {}) },
-    body: JSON.stringify(body),
+    body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (!r.ok) {
     const text = await r.text();
@@ -82,9 +84,24 @@ async function create(generated: string): Promise<void> {
     voice_description: HALA_DESCRIPTION,
     generated_voice_id: generated,
   });
+  keep(v.voice_id);
+}
+
+/** Uses a voice already on the account (e.g. one designed on elevenlabs.io), by name or id. */
+async function use(nameOrId: string): Promise<void> {
+  const { voices } = await api<{ voices: { voice_id: string; name: string }[] }>("/v2/voices?page_size=100");
+  const want = nameOrId.toLowerCase();
+  const v = voices.find((x) => x.voice_id === nameOrId) ?? voices.find((x) => x.name.toLowerCase() === want) ??
+    voices.find((x) => x.name.toLowerCase().startsWith(want));
+  if (!v) throw new Error(`No voice called "${nameOrId}". On the account: ${voices.map((x) => x.name).join(", ")}`);
+  console.log(`Using ${v.name}.`);
+  keep(v.voice_id);
+}
+
+function keep(id: string): void {
   const old = readManifest();
-  writeManifest({ voice: { name: "Hala", id: v.voice_id, model: MODEL }, clips: old?.voice.id === v.voice_id ? old.clips : {} });
-  console.log(`Hala's voice: ${v.voice_id}. Now: node scripts/hala-voice.ts render`);
+  writeManifest({ voice: { name: "Hala", id, model: MODEL }, clips: old?.voice.id === id ? old.clips : {} });
+  console.log(`Hala's voice: ${id}. Now: node scripts/hala-voice.ts render`);
 }
 
 /** Every text Hala records: each demo book read correctly and with its scripted slips, and the library. */
@@ -132,9 +149,9 @@ async function render(force: boolean): Promise<void> {
 }
 
 const [cmd, arg] = process.argv.slice(2);
-const run = cmd === "design" ? design() : cmd === "create" && arg ? create(arg) : cmd === "render" ? render(arg === "--force") : null;
+const run = cmd === "design" ? design() : cmd === "create" && arg ? create(arg) : cmd === "use" && arg ? use(arg) : cmd === "render" ? render(arg === "--force") : null;
 if (!run) {
-  console.log(readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").slice(0, 5).join("\n"));
+  console.log(readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").slice(0, 6).join("\n"));
   process.exit(1);
 }
 run.catch((e: Error) => { console.error(e.message); process.exit(1); });
