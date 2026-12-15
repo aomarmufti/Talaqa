@@ -27,7 +27,7 @@ story Claude touches is checked by a person before a child sees it.
 src/
   landing/        landing page
   app/            router (main.ts), reader, teacher views, join, auth, privacy
-  lib/            api client, i18n, speech, shared content and icons
+  lib/            api client, i18n, speech, Hala's recorded voice, shared content and icons
   styles/
 supabase/
   migrations/     schema, RLS policies, triggers, library stories
@@ -72,6 +72,33 @@ tools/            voice-lines.mjs writes the recording script from the app's own
 - On the device, a classmate's voice is the device's adult Arabic voice with the pitch raised.
 - Recordings by a voice actor play instead where they exist: see `public/voices/README.md`.
   Children are never recorded.
+- Until a buddy has recordings of a whole story, Salma reads it in Hala's recorded voice (below) where
+  there is one, so a girl's voice reads it with each word lighting up as it is said.
+
+### Hala's voice
+Hala, the demo reader, also reads stories aloud ("Listen first") and says a word when a child taps it.
+Her voice is a new, designed ElevenLabs voice: a bright young woman reading careful Fusha, light
+(around 240 Hz) and unhurried, with small pauses between phrases. It is not a copy of anyone's voice.
+ElevenLabs doesn't design children's voices, so Hala sounds like a friendly older reader.
+
+The recordings are static files in `public/voice/hala/` (an MP3 per story plus `manifest.json`, which
+says when each word starts and ends). Each recording is found by the story's text, so library stories
+get Hala's voice in class too. Anything without a recording, such as a story a teacher wrote, uses the
+device's own Arabic voice, as before.
+
+To make or remake them you need Node 22.18 or later (it runs the TypeScript directly) and an
+ElevenLabs API key with the **Text to Speech** and **Voices** permissions. Designing the voice through
+the API also needs **Voice Generation** and a paid ElevenLabs plan. On the free plan, design her on
+elevenlabs.io (Voices → Voice Design, with the description in `scripts/hala-voice.ts`), save her as
+"Hala", and run `use Hala` instead of `design` and `create`:
+```bash
+export ELEVENLABS_API_KEY=...            # Node's fetch also needs NODE_USE_ENV_PROXY=1 behind a proxy
+node scripts/hala-voice.ts design        # three previews in voice-previews/; listen to them
+node scripts/hala-voice.ts create <generated_voice_id>
+node scripts/hala-voice.ts use Hala        # or this, for a voice designed on the website
+node scripts/hala-voice.ts render        # records the demo and library stories; commit public/voice/hala/
+```
+Run `render` again after changing a demo or library story: it records only what changed and removes the rest.
 
 ### Children's sign-in
 - Each class has an 8-character code.

@@ -1,5 +1,6 @@
 import { BUDDIES, clipKey, type Buddy, type BuddyKind } from "./buddies.ts";
 import { L } from "./i18n.ts";
+import { stopHala } from "./hala.ts";
 import { toast, wait } from "./util.ts";
 
 /* ---------- Text to speech: recorded clips, else the device's Arabic voice ---------- */
@@ -137,8 +138,10 @@ export async function speak(text: string, b: Buddy, deviceOnly = false): Promise
   return say(text, voiceOf(b.kind));
 }
 
+/** Stops the device's voice, the buddies' clips and Hala's recordings. */
 export function stopSpeaking(): void {
   stopClip();
+  stopHala();
   // Only when something is queued: in Chrome a speak() right after cancel() can be dropped.
   if (hasTTS && (speechSynthesis.speaking || speechSynthesis.pending)) speechSynthesis.cancel();
 }
