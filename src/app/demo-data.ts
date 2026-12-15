@@ -1,11 +1,12 @@
 import type { ShelfBook } from "../lib/api.ts";
+import { LIBRARY_QUIZ } from "../lib/library-quiz.ts";
 
 /** How the scripted demo reader handles a word (keys are normalised words). */
 export interface SimMod { sub?: string; say?: string; selfcorrect?: string; scSay?: string; repeat?: boolean; omit?: boolean }
 export interface DemoBook extends ShelfBook { pace: number; sim: Record<string, SimMod> }
 
 // Original passages, each with a few typical slips for the scripted demo reader.
-export const DEMO_BOOKS: DemoBook[] = [
+const BOOKS: Omit<DemoBook, "quiz">[] = [
  {id:'demo-A', cover:'cat', level:3, band_en:'KG2–Grade 1', band_ar:'الروضة 2 – الصف 1', title:'قِطَّتِي', benchmark_wcpm:35, pace:34,
   body:'عِنْدِي قِطَّةٌ صَغِيرَةٌ. اسْمُهَا لُولُو. لَوْنُهَا أَبْيَضُ. تُحِبُّ لُولُو الْحَلِيبَ. تَنَامُ لُولُو عَلَى سَرِيرِي. أَنَا أُحِبُّ قِطَّتِي كَثِيرًا.',
   sim:{ 'قطه':{sub:'قتة', say:'قِتَّةٌ'}, 'لونها':{selfcorrect:'لونه', scSay:'لَوْنُهُ'}, 'سريري':{repeat:true}, 'كثيرا':{sub:'كتيرا', say:'كَتِيرًا'} } },
@@ -19,5 +20,7 @@ export const DEMO_BOOKS: DemoBook[] = [
   body:'مَرْحَبًا! اسْمِي آدَمُ. أَنَا مِنْ لَنْدَن. عُمْرِي ثَمَانِي سَنَوَاتٍ. أَدْرُسُ فِي مَدْرَسَةٍ فِي دُبَيّ. أُحِبُّ كُرَةَ الْقَدَمِ وَالرَّسْمَ.',
   sim:{ 'عمري':{sub:'امري', say:'أَمْرِي'}, 'سنوات':{sub:'سنوت', say:'سَنَوَتٍ'}, 'مدرسه':{selfcorrect:'مدرس', scSay:'مُدَرِّس'} } },
 ];
+// The same questions the library stories have in the database.
+export const DEMO_BOOKS: DemoBook[] = BOOKS.map((b) => ({ ...b, quiz: LIBRARY_QUIZ[b.cover] ?? [] }));
 
 export const DEMO_KID = { name: "Hala", name_ar: "هَالَة", level: 8 };

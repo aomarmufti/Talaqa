@@ -1,19 +1,28 @@
+import { BUDDIES, clipKey, type Buddy, type BuddyKind } from "./buddies.ts";
 import { L } from "./i18n.ts";
 import { stopHala } from "./hala.ts";
 import { toast, wait } from "./util.ts";
 
-/* ---------- Text to speech: the device's Arabic voice ---------- */
-let arVoice: SpeechSynthesisVoice | null = null;
+/* ---------- Text to speech: recorded clips, else the device's Arabic voice ---------- */
+// Device voices are adult voices. A classmate is made from one by raising the pitch: a woman's
+// voice a little, a man's voice more. Names are those of the common Arabic voices on Mac,
+// Windows, Edge and Chrome.
+const FEMALE = /female|zariyah|salma|fatima|sana|amina|laila|layla|hoda|mariam|maryam|mouna|noura|rana|reem|iman|amal|google/i;
+const MALE = /\bmale|majed|maged|naayf|hamed|shakir|hamdan|taim|fahed|bassel|moaz|tarik|tarek|rami|\bali\b|omar/i;
+const V: { ar: SpeechSynthesisVoice | null; girl: SpeechSynthesisVoice | null; boy: SpeechSynthesisVoice | null } = { ar: null, girl: null, boy: null };
 const hasTTS = "speechSynthesis" in window;
 
 function loadVoices(): void {
   if (!hasTTS) return;
-  const vs = speechSynthesis.getVoices();
-  arVoice =
-    vs.find((v) => /^ar[-_](SA|AE|JO)/i.test(v.lang) && /natural|online|majed|google/i.test(v.name)) ??
-    vs.find((v) => /^ar[-_](SA|AE|JO)/i.test(v.lang)) ??
-    vs.find((v) => /^ar/i.test(v.lang)) ??
+  const ar = speechSynthesis.getVoices().filter((v) => /^ar/i.test(v.lang));
+  const best = (list: SpeechSynthesisVoice[]) =>
+    list.find((v) => /^ar[-_](SA|AE|JO)/i.test(v.lang) && /natural|online|majed|google/i.test(v.name)) ??
+    list.find((v) => /^ar[-_](SA|AE|JO)/i.test(v.lang)) ??
+    list[0] ??
     null;
+  V.ar = best(ar);
+  V.girl = best(ar.filter((v) => FEMALE.test(v.name)));
+  V.boy = best(ar.filter((v) => MALE.test(v.name) && !FEMALE.test(v.name)));
 }
 if (hasTTS) {
   loadVoices();
@@ -22,19 +31,30 @@ if (hasTTS) {
 
 export async function ensureVoice(): Promise<boolean> {
   loadVoices();
-  for (let i = 0; i < 8 && !arVoice && hasTTS; i++) {
+  for (let i = 0; i < 8 && !V.ar && hasTTS; i++) {
     await wait(100);
     loadVoices();
   }
-  return !!arVoice;
+  return !!V.ar;
 }
 
-export function say(text: string, o: { pitch?: number; rate?: number } = {}): Promise<boolean> {
+export interface VoiceOpts { voice?: SpeechSynthesisVoice | null; pitch?: number; rate?: number }
+
+/** How a buddy (or Hala, the demo reader) sounds on this device. */
+export function voiceOf(kind: BuddyKind | "reader"): VoiceOpts {
+  if (kind === "adult") return { voice: V.ar, pitch: 1, rate: 0.8 };
+  if (kind === "reader") return V.girl ? { voice: V.girl, pitch: 1.55, rate: 0.82 } : { voice: V.ar, pitch: 1.9, rate: 0.82 };
+  if (kind === "girl") return V.girl ? { voice: V.girl, pitch: 1.45, rate: 0.86 } : { voice: V.ar, pitch: 1.85, rate: 0.86 };
+  return V.boy ? { voice: V.boy, pitch: 1.7, rate: 0.88 } : { voice: V.ar, pitch: 1.3, rate: 0.88 };
+}
+
+export function say(text: string, o: VoiceOpts = {}): Promise<boolean> {
   return new Promise((res) => {
-    if (!arVoice) return res(false);
+    const v = o.voice ?? V.ar;
+    if (!v) return res(false);
     const u = new SpeechSynthesisUtterance(text);
-    u.voice = arVoice;
-    u.lang = arVoice.lang;
+    u.voice = v;
+    u.lang = v.lang;
     u.pitch = o.pitch ?? 1.3;
     u.rate = o.rate ?? 0.82;
     let done = false;
@@ -46,8 +66,81 @@ export function say(text: string, o: { pitch?: number; rate?: number } = {}): Pr
   });
 }
 
-/** Stops the device's voice and Hala's recordings. */
+/* Recorded clips. A voice actor's recordings live in public/voices/<buddy>/, listed in that folder's
+   manifest.json ({line id: {file, bytes, text}}), which tools/voice-lines.mjs writes. A clip plays
+   only for the exact text it was recorded from; any other line is read by the device voice. */
+const clips: Record<string, Map<string, string>> = {};
+let audio: (HTMLAudioElement & { fin?: (ok: boolean) => void }) | null = null;
+const voicesDir = () => new URL("../voices/", location.href).href;
+let clipsLoading: Promise<void> | null = null;
+let warned = false;
+
+export function loadClips(): Promise<void> {
+  clipsLoading ??= Promise.all(BUDDIES.map(async (b) => {
+    try {
+      const m = await fetch(`${voicesDir()}${b.id}/manifest.json`, { cache: "no-cache" });
+      if (!m.ok) return;
+      const list = Object.values((await m.json()) as Record<string, { file?: string; text?: string }>);
+      clips[b.id] = new Map(list.filter((c) => c && c.file && c.text).map((c) => [clipKey(c.text!), c.file!]));
+    } catch { /* no recordings yet: the device voice reads everything */ }
+  })).then(() => undefined);
+  return clipsLoading;
+}
+
+function clipFor(text: string, b: Buddy): string | null {
+  const f = clips[b.id]?.get(clipKey(text));
+  return f ? `${voicesDir()}${b.id}/${encodeURIComponent(f)}` : null;
+}
+
+/** True when every one of these lines has a recording, so a story is read in one voice. */
+export const allRecorded = (texts: string[], b: Buddy): boolean => texts.length > 0 && texts.every((t) => !!clipFor(t, b));
+
+function playClip(src: string): Promise<boolean> {
+  stopClip();
+  return new Promise((res) => {
+    const a: HTMLAudioElement & { fin?: (ok: boolean) => void } = new Audio(src);
+    audio = a;
+    const fin = (ok: boolean) => { a.onended = a.onerror = null; a.fin = undefined; if (audio === a) audio = null; res(ok); };
+    a.fin = fin;
+    a.onended = () => fin(true);
+    a.onerror = () => fin(false);
+    a.play().catch(() => fin(false));
+  });
+}
+
+function stopClip(): void {
+  const a = audio;
+  if (!a) return;
+  a.pause();
+  a.fin?.(false);
+}
+
+/**
+ * Says Arabic in a buddy's voice: their recording of this line if there is one, else the
+ * device voice. With deviceOnly, never a recording (for a story with gaps in its recordings).
+ * Resolves once it has been said, or could not be.
+ */
+export async function speak(text: string, b: Buddy, deviceOnly = false): Promise<boolean> {
+  const clip = deviceOnly ? null : clipFor(text, b);
+  if (clip) {
+    if (hasTTS && (speechSynthesis.speaking || speechSynthesis.pending)) speechSynthesis.cancel();
+    return playClip(clip);
+  }
+  stopSpeaking();
+  if (!hasTTS) return false;
+  unlockSpeech(); // before the first await, while a tap still counts
+  if (!(await ensureVoice())) {
+    // Once is enough: the child can still read every word on the screen.
+    if (!warned) toast(noVoiceMsg());
+    warned = true;
+    return false;
+  }
+  return say(text, voiceOf(b.kind));
+}
+
+/** Stops the device's voice, the buddies' clips and Hala's recordings. */
 export function stopSpeaking(): void {
+  stopClip();
   stopHala();
   // Only when something is queued: in Chrome a speak() right after cancel() can be dropped.
   if (hasTTS && (speechSynthesis.speaking || speechSynthesis.pending)) speechSynthesis.cancel();
@@ -62,7 +155,8 @@ export function stopSpeaking(): void {
 export function unlockSpeech(): void {
   if (!hasTTS) return;
   const s = (navigator as unknown as { audioSession?: { type: string } }).audioSession;
-  if (s) try { s.type = "playback"; } catch { /* older Safari */ }
+  // Not while the microphone is open (it sets "play-and-record"), or the recording would stop.
+  if (s && s.type !== "play-and-record") try { s.type = "playback"; } catch { /* older Safari */ }
   const u = new SpeechSynthesisUtterance(" ");
   u.volume = 0;
   speechSynthesis.speak(u);
@@ -73,13 +167,6 @@ export const canSpeakNow = (): boolean => (navigator as unknown as { userActivat
 
 export const noVoiceMsg = () =>
   L("No Arabic voice on this device. Try Microsoft Edge, or a Mac or iPad.", "لا يوجد صوت عربي على هذا الجهاز. جرّب Microsoft Edge أو جهاز Mac أو iPad.");
-
-export function speakWord(w: string): void {
-  if (!hasTTS) return;
-  stopSpeaking();
-  unlockSpeech();
-  ensureVoice().then((ok) => { if (ok) say(w, { pitch: 1, rate: 0.75 }); else toast(noVoiceMsg()); });
-}
 
 /* ---------- Speech recognition: the browser's Arabic recogniser (fallback; see ears.ts) ---------- */
 interface SRResult { isFinal: boolean; 0: { transcript: string } }

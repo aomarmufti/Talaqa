@@ -3,6 +3,7 @@
 // session token. Reads are scored here, with the same code the browser uses for live feedback,
 // so the stored score is the authoritative one.
 import { adminClient, corsHeaders, fail, HttpError, json, readJson, requireTeacher, str } from "../_shared/http.ts";
+import { checkAnswers, type QuizQuestion, quizRight } from "../_shared/quiz.ts";
 import { readOutcome, scoreRead } from "../_shared/scoring.ts";
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.120.0";
 import { sessionStudent, sha256, type StudentRow } from "../_shared/session.ts";
@@ -50,7 +51,7 @@ const starsOf = (o: string) => (o === "good" ? 3 : o === "warn" ? 2 : 1);
 async function me(db: SupabaseClient, s: StudentRow, tz: string) {
   const [passages, assignments, reads] = await Promise.all([
     db.from("passages")
-      .select("id, title, body, level, band_en, band_ar, cover, benchmark_wcpm, class_id")
+      .select("id, title, body, level, band_en, band_ar, cover, benchmark_wcpm, class_id, quiz")
       .eq("status", "approved")
       .or(`class_id.is.null,class_id.eq.${s.class_id}`)
       .order("level"),
@@ -87,7 +88,7 @@ async function submit(db: SupabaseClient, s: StudentRow, body: Record<string, un
   const seconds = Math.min(1800, Math.max(1, Number(body.seconds) || 0));
   const { data: p, error } = await db
     .from("passages")
-    .select("id, title, body, level, benchmark_wcpm, class_id, status")
+    .select("id, title, body, level, benchmark_wcpm, class_id, status, quiz")
     .eq("id", passageId)
     .maybeSingle();
   if (error) throw error;
@@ -113,6 +114,8 @@ async function submit(db: SupabaseClient, s: StudentRow, body: Record<string, un
     self_corrections: r.selfCorrections,
     repetitions: r.repetitions,
     errors: r.errors,
+    // A copy, so the answers are checked against the questions the child was asked.
+    quiz: p.quiz ?? [],
   }).select("id, accuracy, wcpm, created_at").single();
   if (insErr) throw insErr;
   await db.from("assignments").update({ completed_at: new Date().toISOString() })
@@ -122,6 +125,30 @@ async function submit(db: SupabaseClient, s: StudentRow, body: Record<string, un
     read: { id: saved.id, ...r, accuracy: Number(saved.accuracy), wcpm: Number(saved.wcpm), benchmark_wcpm: p.benchmark_wcpm },
     prev_wcpm: prev ? Number(prev.wcpm) : null,
   };
+}
+
+/** Records the child's answers to the questions after a read. Only the first set counts. */
+async function answers(db: SupabaseClient, s: StudentRow, body: Record<string, unknown>) {
+  const { data: read, error } = await db
+    .from("reads").select("id, quiz, answers, quiz_right, quiz_total")
+    .eq("id", str(body.read_id, 64)).eq("student_id", s.id).maybeSingle();
+  if (error) throw error;
+  if (!read) throw new HttpError(404, "no_read");
+  if (read.answers) return { right: read.quiz_right as number, total: read.quiz_total as number, already: true };
+  const quiz = (read.quiz ?? []) as QuizQuestion[];
+  const tried = checkAnswers(quiz, body.answers);
+  if (!tried) throw new HttpError(422, "bad_answers");
+  const { data: saved, error: upErr } = await db
+    .from("reads").update({ answers: tried })
+    .eq("id", read.id).is("answers", null)
+    .select("quiz_right, quiz_total").maybeSingle();
+  if (upErr) throw upErr;
+  if (!saved) {
+    // Another tab got there first: report what was stored.
+    const { data: now } = await db.from("reads").select("quiz_right, quiz_total").eq("id", read.id).single();
+    return { right: now?.quiz_right ?? 0, total: now?.quiz_total ?? quiz.length, already: true };
+  }
+  return { right: saved.quiz_right ?? quizRight(quiz, tried), total: saved.quiz_total ?? quiz.length, already: false };
 }
 
 Deno.serve(async (req) => {
@@ -173,6 +200,7 @@ Deno.serve(async (req) => {
     const s = await sessionStudent(req, db);
     if (action === "me") return json(req, await me(db, s, str(body.tz, 64) || "Asia/Dubai"));
     if (action === "submit") return json(req, await submit(db, s, body));
+    if (action === "answers") return json(req, await answers(db, s, body));
     if (action === "logout") {
       await db.from("student_sessions").delete().eq("token_hash", await sha256(req.headers.get("x-student-token") ?? ""));
       return json(req, { ok: true });

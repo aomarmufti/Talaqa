@@ -2,6 +2,7 @@
 // the library with its review queue, and class settings. Everything is read from and written
 // to Supabase; row level security keeps each teacher to their own classes.
 import { stripDiacritics, tokenizePassage, type ErrorCategory, type ReadError } from "../../supabase/functions/_shared/scoring.ts";
+import { cleanQuiz, MAX_QUESTIONS, type QuizQuestion } from "../../supabase/functions/_shared/quiz.ts";
 import * as api from "../lib/api.ts";
 import type { ClassData, ClassRow, Passage, ReadRow, StudentRow } from "../lib/api.ts";
 import { CATS, catLabel, catTip, cover, detailOf, DIALECTS, dialectName, FACE_COLORS, HOME_TIP, I, miniLesson, SYM } from "../lib/content.ts";
@@ -223,9 +224,34 @@ function parentMsg(s: StudentRow, r: ReadRow): { en: string; ar: string } {
   const out = r.accuracy >= 0.95 && r.wcpm >= r.benchmark_wcpm ? "good" : r.accuracy < 0.9 ? "crit" : "warn";
   const f = topError(Object.fromEntries(Object.entries(r.errors.filter((e) => !e.overruled).reduce((m, e) => ((m[e.cat] = (m[e.cat] ?? 0) + 1), m), {} as Record<string, number>))));
   const t = stripDiacritics(r.passage_title);
-  const en = `Hello! Today ${s.name} read "${t}" (Level ${r.passage_level}) aloud: ${cor} of ${r.words_reached} words correct, at ${Math.round(r.wcpm)} words a minute.\n${out === "good" ? "Great progress: ready for the next level!" : out === "crit" ? "We will practise at an easier level for a little while." : "We are practising at this level this week."}${f ? `\nThis week's focus: ${CATS[f].label.toLowerCase()}.\nAt home (5 minutes): ${HOME_TIP[f].en}` : ""}`;
-  const ar = `مرحبًا! نتيجة قراءة ${s.name_ar || s.name} اليوم لقصة «${t}» (المستوى ${r.passage_level}) بصوت عالٍ: ${cor} من ${r.words_reached} كلمة صحيحة، بسرعة ${Math.round(r.wcpm)} كلمة في الدقيقة.\n${out === "good" ? "تقدّم رائع: جاهز للمستوى التالي!" : out === "crit" ? "سنتدرّب في مستوى أسهل لفترة قصيرة." : "نتدرّب في هذا المستوى هذا الأسبوع."}${f ? `\nتركيز هذا الأسبوع: ${CATS[f].ar}.\nفي البيت (٥ دقائق): ${HOME_TIP[f].ar}` : ""}`;
+  const q = r.answers && r.quiz_right != null && r.quiz_total ? { n: r.quiz_right, of: r.quiz_total } : null;
+  const qEn = q ? `\nUnderstanding: ${q.n} of ${q.of} questions about the story right on the first try.${q.n < q.of ? " Ask them to tell you the story in their own words." : ""}` : "";
+  const qAr = q ? `\nالفهم: ${q.n} من ${q.of} أسئلة عن القصة صحيحة من المحاولة الأولى.${q.n < q.of ? " اطلبوا منه أن يحكي لكم القصة بكلماته." : ""}` : "";
+  const en = `Hello! Today ${s.name} read "${t}" (Level ${r.passage_level}) aloud: ${cor} of ${r.words_reached} words correct, at ${Math.round(r.wcpm)} words a minute.${qEn}\n${out === "good" ? "Great progress: ready for the next level!" : out === "crit" ? "We will practise at an easier level for a little while." : "We are practising at this level this week."}${f ? `\nThis week's focus: ${CATS[f].label.toLowerCase()}.\nAt home (5 minutes): ${HOME_TIP[f].en}` : ""}`;
+  const ar = `مرحبًا! نتيجة قراءة ${s.name_ar || s.name} اليوم لقصة «${t}» (المستوى ${r.passage_level}) بصوت عالٍ: ${cor} من ${r.words_reached} كلمة صحيحة، بسرعة ${Math.round(r.wcpm)} كلمة في الدقيقة.${qAr}\n${out === "good" ? "تقدّم رائع: جاهز للمستوى التالي!" : out === "crit" ? "سنتدرّب في مستوى أسهل لفترة قصيرة." : "نتدرّب في هذا المستوى هذا الأسبوع."}${f ? `\nتركيز هذا الأسبوع: ${CATS[f].ar}.\nفي البيت (٥ دقائق): ${HOME_TIP[f].ar}` : ""}`;
   return { en, ar };
+}
+
+/** Understanding: the questions after a read, and what the child chose. */
+function understandingSec(r: ReadRow): string {
+  const qs = r.quiz ?? [];
+  if (!qs.length) return "";
+  const h = `<h3>${L("Understanding", "الفهم")}`;
+  if (!r.answers) return `<div class="dsec">${h}</h3><p class="sub" style="margin:0">${L(`Not answered. After reading, ${qs.length} questions check that the story was understood.`, `لم يُجب بعد. بعد القراءة، تتحقق ${qs.length} أسئلة من فهم القصة.`)}</p></div>`;
+  const ans = r.answers, n = r.quiz_right ?? 0;
+  const missedThink = qs.some((q, k) => q.t === "think" && ans[k]?.[0] !== q.a);
+  const flag = r.accuracy >= 0.93 && n / qs.length < 0.6
+    ? L("Reads the words well but missed the meaning. Ask for a retelling of the story in the child's own words.", "يقرأ الكلمات جيدًا لكنه لم يفهم المعنى. اطلب منه أن يعيد سرد القصة بكلماته.")
+    : missedThink
+      ? L('Facts written in the story are secure. Questions that have to be worked out are the next step: ask "why?" and "how do you know?".', "يجد المعلومات المكتوبة في القصة بثقة. الخطوة التالية أسئلة الاستنتاج: اسأله «لماذا؟» و«كيف عرفت؟».")
+      : n === qs.length ? L("Understood everything on the first try.", "فهم كل شيء من المحاولة الأولى.") : L("Found the answers after a second look in the story.", "وجد الإجابات بعد نظرة ثانية في القصة.");
+  const hk = (t: string) => (T.harakat ? t : stripDiacritics(t));
+  return `<div class="dsec">${h} · ${L(`${n} of ${qs.length} on the first try`, `${n} من ${qs.length} من المحاولة الأولى`)}</h3>
+    <p class="sub" style="margin:0 0 6px">${flag}</p>
+    ${qs.map((q, k) => {
+      const t = ans[k] ?? [], ok = t[0] === q.a;
+      return `<div class="qrow"><i style="background:${ok ? "var(--mint)" : "var(--warn)"}">${ok ? "✓" : "↻"}</i><span class="qt"><span lang="ar">${esc(hk(q.q))}</span>${!ok && t.length ? `<small dir="${getLang() === "ar" ? "rtl" : "ltr"}">${L("First chose", "اختار أولًا")}: <bdi lang="ar">${esc(hk(q.o[t[0]] ?? ""))}</bdi></small>` : ""}</span><span class="qtag ${q.t === "think" ? "think" : ""}">${q.t === "think" ? L("Inference", "استنتاج") : L("Literal", "حرفي")}</span></div>`;
+    }).join("")}</div>`;
 }
 
 function renderDrawer(): void {
@@ -245,7 +271,8 @@ function renderDrawer(): void {
       ${R.transcript ? `<details class="heardlog"><summary>${L("What Talaqa heard", "ما سمعته «طلاقة»")}</summary><p lang="ar" dir="rtl">${esc(R.transcript)}</p></details>` : ""}
       ${older.length > 1 ? `<div class="readpick">${older.map((r) => `<button class="chipbtn ${r.id === R.id ? "on" : ""}" data-act="t.pickRead" data-id="${r.id}">${esc(fmtDate(r.created_at))} · ${Math.round(r.wcpm)}</button>`).join("")}</div>` : ""}</div>
       <div class="dsec"><h3>${L("Every slip, with a reason", "كل خطأ، مع سببه")}</h3>${R.errors.length ? `<ul class="elist">${R.errors.map((e: ReadError, i: number) => `<li class="${e.overruled ? "overruled" : ""}"><div class="wp" lang="ar">${e.said === undefined ? `<s>${esc(e.ref)}</s>` : `${esc(e.ref)} ← <s>${esc(e.said)}</s>`}</div>
-        <div><div class="c">${catLabel(e.cat)}${detailOf(e) ? `<span class="tag">${bidiIf(detailOf(e))}</span>` : ""}</div><div class="tp">${bidiIf(catTip(e.cat))}<br><button class="ovr" data-act="t.overrule" data-i="${i}">${e.overruled ? `${I.check} ${L("Marked correct by you", "علّمتَها صحيحة")}` : L("Not a mistake", "ليست خطأ")}</button></div></div></li>`).join("")}</ul>` : `<p class="sub" style="margin:0">${L("No slips on this read.", "لا أخطاء في هذه القراءة.")}</p>`}</div>`;
+        <div><div class="c">${catLabel(e.cat)}${detailOf(e) ? `<span class="tag">${bidiIf(detailOf(e))}</span>` : ""}</div><div class="tp">${bidiIf(catTip(e.cat))}<br><button class="ovr" data-act="t.overrule" data-i="${i}">${e.overruled ? `${I.check} ${L("Marked correct by you", "علّمتَها صحيحة")}` : L("Not a mistake", "ليست خطأ")}</button></div></div></li>`).join("")}</ul>` : `<p class="sub" style="margin:0">${L("No slips on this read.", "لا أخطاء في هذه القراءة.")}</p>`}</div>
+      ${understandingSec(R)}`;
   } else {
     readSec = `<div class="dsec"><h3>${L("No reads yet", "لا قراءات بعد")}</h3><p class="sub" style="margin:0">${L("Open student mode on this device, or give the child their login card.", "افتح وضع الطالب على هذا الجهاز، أو أعطِ الطفل بطاقة الدخول.")}</p></div>`;
   }
@@ -330,6 +357,51 @@ function studioSheet(): string {
 interface ReviewCtx { id: string; sids: string[]; error: string | null }
 let review: ReviewCtx = { id: "", sids: [], error: null };
 
+const AB = ["أ", "ب", "ج", "د"];
+const BLANK: QuizQuestion = { t: "find", q: "", en: "", o: ["", "", ""], a: 0, ev: "" };
+
+/** The questions, as a list to check (library stories) or a form to correct (the class's own). */
+function quizEditor(p: Passage, editable: boolean): string {
+  const qs = p.quiz ?? [];
+  if (!editable) {
+    return qs.length ? `<h4>${L("Questions after reading", "أسئلة بعد القراءة")}</h4><ol class="qs mcq" lang="ar">${qs.map((q) => `<li>${esc(q.q)}<ul>${q.o.map((o, k) => `<li class="${k === q.a ? "right" : ""}">${AB[k]}. ${esc(o)}${k === q.a ? ` <span class="ok" lang="en">✓</span>` : ""}</li>`).join("")}</ul>${q.ev ? `<small>${L("Proof", "الدليل")}: «${esc(q.ev)}»</small>` : ""}</li>`).join("")}</ol>` : "";
+  }
+  return `<h4>${L("Questions after reading", "أسئلة بعد القراءة")}</h4>
+    <p class="meta" style="margin:0 0 8px">${L("Tick the right answer. Check the harakat here too.", "علّم الإجابة الصحيحة. راجِع الحركات هنا أيضًا.")}</p>
+    <input type="hidden" name="qcount" value="${qs.length}">
+    ${qs.map(qBlock).join("")}
+    <button class="btn sm" type="button" data-act="t.addQuestion" ${qs.length >= MAX_QUESTIONS ? "hidden" : ""}>${L("Add a question", "أضف سؤالًا")}</button>`;
+}
+
+function qBlock(q: QuizQuestion, i: number): string {
+  return `<fieldset class="qedit"><legend>${L(`Question ${i + 1}`, `السؤال ${i + 1}`)}</legend>
+      <input name="q_${i}" lang="ar" dir="rtl" value="${esc(q.q)}" maxlength="300" aria-label="${L("Question", "السؤال")}">
+      <div class="qopts">${[0, 1, 2, 3].slice(0, Math.max(3, q.o.length)).map((k) => `<label class="qopt"><input type="radio" name="a_${i}" value="${k}" ${k === q.a ? "checked" : ""} aria-label="${L("Right answer", "الإجابة الصحيحة")}"><span>${AB[k]}</span><input name="o_${i}_${k}" lang="ar" dir="rtl" value="${esc(q.o[k] ?? "")}" maxlength="200"></label>`).join("")}</div>
+      <label>${L("Proof: words copied from the story", "الدليل: كلمات منسوخة من القصة")}<input name="ev_${i}" lang="ar" dir="rtl" value="${esc(q.ev)}" maxlength="300"></label>
+      <div class="qeditfoot"><select name="t_${i}"><option value="find" ${q.t === "find" ? "selected" : ""}>${L("Find it in the story", "ابحث في القصة")}</option><option value="think" ${q.t === "think" ? "selected" : ""}>${L("Think about it", "فكّر")}</option></select>
+      <input type="hidden" name="en_${i}" value="${esc(q.en)}">
+      <label class="check"><input type="checkbox" name="del_${i}"> ${L("Remove", "احذف")}</label></div></fieldset>`;
+}
+
+/** Reads the question form. Incomplete questions are left out; proof words must be in the story. */
+function quizFromForm(fd: FormData, body: string): { quiz: QuizQuestion[]; dropped: number; noProof: number } {
+  const n = Number(fd.get("qcount")) || 0, raw: unknown[] = [];
+  let blank = 0;
+  for (let i = 0; i < n; i++) {
+    if (fd.get(`del_${i}`)) continue;
+    const q = String(fd.get(`q_${i}`) ?? "").trim();
+    const o = [0, 1, 2, 3].map((k) => String(fd.get(`o_${i}_${k}`) ?? "").trim());
+    if (!q && o.every((x) => !x)) { blank++; continue; }
+    const a = Number(fd.get(`a_${i}`) ?? 0);
+    // Empty choice boxes are dropped; the right answer keeps its place among the rest.
+    const kept = o.map((x, k) => [x, k] as const).filter(([x]) => x);
+    raw.push({ t: fd.get(`t_${i}`), q, en: fd.get(`en_${i}`), o: kept.map(([x]) => x), a: kept.findIndex(([, k]) => k === a), ev: String(fd.get(`ev_${i}`) ?? "") });
+  }
+  const quiz = cleanQuiz(raw, body);
+  const noProof = raw.filter((x) => String((x as { ev: string }).ev).trim()).length - quiz.filter((q) => q.ev).length;
+  return { quiz, dropped: raw.length - quiz.length, noProof: Math.max(0, noProof) };
+}
+
 function reviewSheet(): string {
   const p = T.data!.passages.find((x) => x.id === review.id);
   if (!p) return `<p>${L("This story is no longer here.", "لم تعد هذه القصة موجودة.")}</p>`;
@@ -347,7 +419,8 @@ function reviewSheet(): string {
        : `<div class="gt" lang="ar">${esc(p.title)}</div><div class="page" lang="ar">${esc(p.body)}</div>`}
        <p class="meta" style="margin:8px 0 0">${L(`Level ${p.level} · ${words} words`, `المستوى ${p.level} · ${words} كلمة`)}${p.focus ? ` · ${L("focus", "التركيز")} ${esc(catLabel(p.focus))}` : ""}${p.dialect ? ` · ${L("bridge from", "الجسر من")} ${esc(dialectName(p.dialect))}` : ""}</p>
        ${p.glossary.length ? `<h4>${L("Home word → story word", "كلمة البيت ← كلمة القصة")}</h4><table class="gloss"><tbody>${p.glossary.map((x) => `<tr><td class="ar" lang="ar">${esc(x.dialect)}</td><td>${ARW()}</td><td class="ar" lang="ar">${esc(x.msa)}</td><td dir="ltr" style="color:var(--ink-2)">${esc(x.en)}</td></tr>`).join("")}</tbody></table>` : ""}
-       ${p.questions.length ? `<h4>${L("Questions", "أسئلة")}</h4><ol class="qs" lang="ar">${p.questions.map((q) => `<li>${esc(q)}</li>`).join("")}</ol>` : ""}
+       ${editable && !p.quiz?.length && p.questions.length ? `<h4>${L("Earlier questions (not multiple choice)", "أسئلة سابقة (ليست اختيارًا من متعدد)")}</h4><ol class="qs" lang="ar">${p.questions.map((q) => `<li>${esc(q)}</li>`).join("")}</ol>` : ""}
+       ${quizEditor(p, editable)}
      </div>
      <div>
        <h4 style="margin-top:0">${L("Assign to", "أرسِل إلى")}</h4>
@@ -548,6 +621,17 @@ export const teacherActions: Record<string, (a: HTMLElement) => void> = {
     if (!s || !confirm(L(`Delete ${s.name} and all their reads for good?`, `حذف ${s.name_ar || s.name} وكل قراءاته نهائيًا؟`))) return;
     void run(async () => { await api.deleteStudent(s.id); await reload(); });
   },
+  "t.addQuestion": (a) => {
+    // Added in place, so what the teacher has typed so far stays.
+    const f = a.closest("form"), count = f?.querySelector<HTMLInputElement>('input[name="qcount"]');
+    if (!f || !count) return;
+    const n = Number(count.value) || 0;
+    if (n >= MAX_QUESTIONS) return;
+    a.insertAdjacentHTML("beforebegin", qBlock(BLANK, n));
+    count.value = String(n + 1);
+    a.hidden = n + 1 >= MAX_QUESTIONS;
+    f.querySelector<HTMLInputElement>(`input[name="q_${n}"]`)?.focus();
+  },
   "t.archivePassage": (a) => run(async () => {
     await api.updatePassage(a.dataset.id!, { status: "archived" });
     closeModal();
@@ -614,7 +698,14 @@ export const teacherForms: Record<string, (f: HTMLFormElement, btn: HTMLElement 
     if (p.class_id) {
       const title = String(fd.get("title") ?? p.title).trim(), body = String(fd.get("body") ?? p.body).trim();
       if (!tokenizePassage(body).length) { review.error = L("The story is empty.", "القصة فارغة."); refreshModal(); return; }
-      await api.updatePassage(p.id, { title, body, status: "approved" });
+      const { quiz, dropped, noProof } = quizFromForm(fd, body);
+      if (dropped) {
+        review.error = L("A question needs its text, at least two choices, and the right answer ticked.", "يحتاج كل سؤال إلى نصّه، وخيارين على الأقل، وتعليم الإجابة الصحيحة.");
+        refreshModal();
+        return;
+      }
+      await api.updatePassage(p.id, { title, body, status: "approved", quiz, questions: quiz.length ? quiz.map((q) => q.q) : p.questions });
+      if (noProof) toast(L("Some proof words weren't found in the story, so they were left out.", "لم تُوجد بعض كلمات الدليل في القصة، فلم تُحفظ."));
     }
     await api.assign(p.id, sids);
     closeModal();

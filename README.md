@@ -3,9 +3,10 @@
 Talaqa helps children and young people read Arabic better, and feel more confident doing it.
 A reader reads a vowelled Arabic story aloud. Talaqa follows along word by word, sorts each slip
 into an Arabic-specific reason (dialect, heavy/light letters, dots, long vowels, endings), and
-tells the teacher who needs what tomorrow. Teachers write their own stories in Talaqa; Claude is
-an optional helper that can polish a draft or write one from scratch, and every story Claude
-touches is checked by a person before a child sees it.
+tells the teacher who needs what tomorrow. After reading, the reader's reading buddy asks a few
+multiple-choice questions to check the story was understood. Teachers write their own stories in
+Talaqa; Claude is an optional helper that can polish a draft or write one from scratch, and every
+story Claude touches is checked by a person before a child sees it.
 
 - **`/`**: the landing page (the original pitch, now public).
 - **`/app/#/demo`**: Hala's scripted read. It works without an account and saves nothing.
@@ -30,9 +31,11 @@ src/
   styles/
 supabase/
   migrations/     schema, RLS policies, triggers, library stories
-  functions/      student, write-story, listen, _shared (scoring.ts is shared with the browser)
-tests/            scoring unit tests, database and RLS tests
+  functions/      student, write-story, listen, _shared (scoring.ts and quiz.ts are shared with the browser)
+public/voices/    recording script, casting brief and recordings for the reading buddies (README.md there)
+tests/            scoring and quiz unit tests, database and RLS tests
 legacy/           the original single-file prototype, kept for reference
+tools/            voice-lines.mjs writes the recording script from the app's own text
 ```
 
 ### How a read is scored and stored
@@ -50,6 +53,27 @@ legacy/           the original single-file prototype, kept for reference
    is what gets saved. Children can't write to the database directly.
 4. Teachers can mark any slip as "Not a mistake". A database trigger recomputes accuracy and words
    a minute. Teachers can change only those marks, never the transcript or the timing.
+
+### Questions after reading
+- Each story can have up to four multiple-choice questions (`passages.quiz`). Each one is either
+  "find it in the story" or "think about it", and keeps the words of the story that prove the answer,
+  so the child sees that sentence highlighted after answering. The library's questions are in
+  `src/lib/library-quiz.json` and in a migration; a test checks the two match.
+- A child gets two tries per question. Only the first counts. When a read is saved, it keeps a copy of
+  the questions; the `student` function then records the child's answers once
+  (`supabase/functions/_shared/quiz.ts` checks them), and a trigger counts the right ones.
+- Teachers see each child's answers in the reader drawer, with a line for the message home. They can
+  correct or add questions when they review a story. **Write with Claude** writes three questions with
+  each story.
+
+### Reading buddies
+- The child picks who reads to them and asks the questions: Salma or Omar (classmates) or Ms Huda
+  (a teacher). The choice is kept on the device.
+- On the device, a classmate's voice is the device's adult Arabic voice with the pitch raised.
+- Recordings by a voice actor play instead where they exist: see `public/voices/README.md`.
+  Children are never recorded.
+- Until a buddy has recordings of a whole story, Salma reads it in Hala's recorded voice (below) where
+  there is one, so a girl's voice reads it with each word lighting up as it is said.
 
 ### Hala's voice
 Hala, the demo reader, also reads stories aloud ("Listen first") and says a word when a child taps it.

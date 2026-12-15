@@ -138,3 +138,42 @@ do $$ begin
 end $$;
 reset role;
 \echo 'Review checks passed.'
+
+-- Comprehension: the library has questions; a read keeps a copy and records the answers once.
+do $$ begin
+  assert (select count(*) from public.passages where class_id is null and jsonb_array_length(quiz) between 3 and 4) = 5, 'library has quizzes';
+end $$;
+insert into public.reads (student_id, passage_id, passage_title, passage_body, passage_level, benchmark_wcpm, seconds, words, words_reached, words_correct, quiz)
+select s.id, p.id, p.title, p.body, p.level, p.benchmark_wcpm, 20, 22, 22, 22, p.quiz
+from public.students s, public.passages p where p.class_id is null and p.cover = 'cat';
+do $$ begin
+  assert (select quiz_total from public.reads where quiz_total > 0) = 3, 'quiz total from the copy';
+  assert (select quiz_right from public.reads where quiz_total > 0) is null, 'no answers yet';
+end $$;
+-- Cat quiz answers are 1, 2, 0: right, wrong then right, right.
+update public.reads set answers = '[[1],[0,2],[0]]' where quiz_total > 0;
+do $$ begin
+  assert (select quiz_right from public.reads where quiz_total > 0) = 2, 'right on the first try counted';
+  assert (select answered_at from public.reads where quiz_total > 0) is not null;
+end $$;
+update public.reads set answers = '[[1],[2],[0]]', quiz = '[]' where quiz_total > 0;
+do $$ begin
+  assert (select quiz_right from public.reads where quiz_total > 0) = 2, 'answers are written once';
+  assert (select quiz_total from public.reads where passage_id is not null) = 3, 'the quiz copy is locked';
+end $$;
+do $$ declare ok boolean := false; begin
+  begin
+    insert into public.reads (student_id, passage_title, passage_body, passage_level, benchmark_wcpm, seconds, words, words_reached, words_correct, quiz, answers)
+    select id, 'x', 'y', 1, 30, 10, 1, 1, 1, '[{"a":0}]', '[[0],[1]]' from public.students;
+  exception when raise_exception then ok := true; end;
+  assert ok, 'answers must match the quiz';
+end $$;
+set role authenticated;
+set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+do $$ declare ok boolean := false; begin
+  begin update public.reads set answers = '[[1],[2],[0]]'; exception when insufficient_privilege then ok := true; end;
+  assert ok, 'teachers cannot change answers';
+  assert (select count(*) from public.reads where quiz_right = 2) = 1, 'teachers see the quiz result';
+end $$;
+reset role;
+\echo 'Comprehension checks passed.'
