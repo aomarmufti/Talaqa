@@ -57,6 +57,7 @@ html[dir="rtl"] .tg{padding:6px 14px 6px 8px}
 .w.omit{background:repeating-linear-gradient(135deg,var(--rose-soft) 0 6px,#fff 6px 12px);text-decoration:line-through;text-decoration-color:var(--rose)}
 .w.nr{color:var(--ink-3)}
 /* live read: green as each word is read right, red as soon as it is read wrong */
+.w.next{box-shadow:inset 0 -3px 0 var(--honey);transition:box-shadow .15s}
 .w.ok{background:var(--mint-soft);box-shadow:inset 0 -3px 0 var(--mint)}
 .w.bad{background:#FFCDD4;box-shadow:inset 0 -3px 0 var(--rose);color:#A3112A}
 .w.cur.ok{background:var(--mint);color:#fff;box-shadow:0 6px 16px -8px var(--mint)}

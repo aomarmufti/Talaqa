@@ -1,4 +1,4 @@
-// The cloud listener: ElevenLabs' realtime speech-to-text (Scribe v3 Live), streamed over a WebSocket.
+// The cloud listener: ElevenLabs' realtime speech-to-text (Scribe v2 Realtime), streamed over a WebSocket.
 // Words come back about as fast as they are spoken, on any device. The audio leaves the device, so
 // the privacy page says so. The browser never holds the ElevenLabs key: the `listen` Edge Function
 // hands it a single-use pass for each read.
@@ -9,12 +9,15 @@ import type { MicProblem } from "./speech.ts";
 
 const WS = "wss://api.elevenlabs.io/v1/speech-to-text/realtime";
 const PARAMS = {
-  model_id: "scribe_v3_live",
+  // Scribe v2 Realtime is ElevenLabs' low-latency model (about 150 ms to a final phrase). Scribe v3 Live
+  // is tuned for accuracy and has no published latency; on Talaqa's story both scored the same.
+  model_id: "scribe_v2_realtime",
   language_code: "ar",
   audio_format: "pcm_16000",
-  // The service closes a phrase after a second of quiet; the words before it are then final.
+  // The service closes a phrase after half a second of quiet; the words before it are then final.
+  // Short phrases also keep each in-progress result quick.
   commit_strategy: "vad",
-  vad_silence_threshold_secs: "1.0",
+  vad_silence_threshold_secs: "0.5",
 };
 const CHUNK = 1600; // 100 ms of audio per message
 const PASS_TTL = 10 * 60_000; // passes last 15 minutes: use one fetched within 10
@@ -78,6 +81,7 @@ export async function listenCloud(
   onText: (committed: string, interim: string) => void,
   onProblem: (p: MicProblem) => void,
   onFail: (why: CloudFailure) => void,
+  onVoice?: (speaking: boolean) => void,
 ): Promise<EarsListener> {
   const commits: string[] = [];
   let interim = "", live = true, failed = false, started = false;
@@ -85,6 +89,18 @@ export async function listenCloud(
   let done: (() => void) | null = null;
   const queue: Int16Array[] = [];
   let buf = new Int16Array(CHUNK), bn = 0;
+  // Voice on the line, from the loudness against a running noise floor: lets the page show at once
+  // which word is being read, before its text comes back.
+  let floor = 0.004, voiced = false, quietMs = 0;
+  const hearVoice = (x: Float32Array) => {
+    let e = 0;
+    for (let i = 0; i < x.length; i++) e += x[i] * x[i];
+    const rms = Math.sqrt(e / Math.max(1, x.length)), loud = rms > Math.max(0.008, floor * 3.2);
+    if (!loud) floor = rms < floor ? floor * 0.9 + rms * 0.1 : floor * 0.995 + rms * 0.005;
+    quietMs = loud ? 0 : quietMs + (x.length / 16);
+    const now = loud || (voiced && quietMs < 300);
+    if (now !== voiced) { voiced = now; if (live) onVoice?.(now); }
+  };
 
   const emit = () => onText(commits.join(" ").trim(), interim.trim());
   const fail = (why: CloudFailure) => {
@@ -108,6 +124,7 @@ export async function listenCloud(
   const passP = takePass(asStudent).then((t) => ({ t }), (e: unknown) => ({ e }));
   const mic = await openMic((x) => {
     if (!live) return;
+    hearVoice(x);
     for (let i = 0; i < x.length; i++) {
       const v = Math.max(-1, Math.min(1, x[i]));
       buf[bn++] = v < 0 ? v * 32768 : v * 32767;

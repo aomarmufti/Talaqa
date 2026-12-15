@@ -31,6 +31,8 @@ export async function openMic(onPcm: (x: Float32Array) => void, onProblem: (p: M
     onProblem((e as { name?: string })?.name === "NotAllowedError" ? "denied" : "error");
     return null;
   }
+  const s = (navigator as unknown as { audioSession?: { type: string } }).audioSession;
+  if (s) try { s.type = "play-and-record"; } catch { /* older Safari */ }
   const ctx = primeAudio();
   if (ctx.state !== "running") { try { await ctx.resume(); } catch { /* resumes on the next tap */ } }
   const src = ctx.createMediaStreamSource(stream);
@@ -86,6 +88,7 @@ export async function openMic(onPcm: (x: Float32Array) => void, onProblem: (p: M
       try { src.disconnect(); node.disconnect(); sink.disconnect(); } catch { /* already disconnected */ }
       stream.getTracks().forEach((t) => t.stop());
       void ctx.suspend().catch(() => {});
+      if (s) try { s.type = "auto"; } catch { /* older Safari */ }
     },
   };
 }
