@@ -84,7 +84,8 @@ Production would call the model from a server.
 ## Honest limits
 - The browser speech recogniser is tuned for adults and may "auto-correct" dialect
   pronunciations. Production needs a speech model fine-tuned on children reading Arabic.
-- The classmate voices are the device's adult Arabic voice with the pitch raised. They sound younger,
+- The classmate voices are the device's adult Arabic voice with the pitch raised. The app can also play a voice
+  actor's recordings instead: see [voices/README.md](voices/README.md) for the casting brief and the script. They sound younger,
   not like real children. Production needs a children's voice, recorded or licensed with consent.
 - Speech-to-text doesn't check short vowels or case endings. That needs phoneme-level scoring.
 - Benchmarks are provisional, and all class data is simulated. Stories and artwork are original.

@@ -646,6 +646,7 @@ const BUDDIES = [
 ];
 const PRAISE = ['أَحْسَنْتِ يَا هَالَةُ!','رَائِعٌ! إِجَابَةٌ صَحِيحَةٌ.','مُمْتَازٌ!'];
 const RETRY = 'لَا بَأْسَ. لِنَبْحَثْ فِي الْقِصَّةِ مَعًا.';
+const QUIZ_END = {all:'رَائِعٌ! فَهِمْتِ الْقِصَّةَ كُلَّهَا.', some:'أَحْسَنْتِ! كُلُّ إِجَابَةٍ مَوْجُودَةٌ فِي الْقِصَّةِ.'};
 const FOCUS = [
   {en:'ت / ط (plain vs emphatic t)', ar:'ت / ط (المرقّق والمفخّم)'},
   {en:'س / ص (plain vs emphatic s)', ar:'س / ص (المرقّق والمفخّم)'},
@@ -809,16 +810,45 @@ if(window.claude && typeof window.claude.use==='function'){
   claude.use('sample').then(x=>{ CAP.sample=x; if(S.modal && S.modal.fn===studioSheet) openModal(studioSheet, S.modal.arg); }).catch(()=>{});
   claude.use('dictation').then(d=>{ if(d){ CAP.dict=d; wireDictation(d); } }).catch(()=>{});
 }
+/* Recorded clips. A voice actor's recordings live in voices/<buddy>/, listed in that folder's manifest.json
+   ({line id: {file, text}}), which tools/voice-lines.mjs writes. A clip plays only for the exact text it was
+   recorded from; any other line is read by the device or Claude voice. */
+const CLIPS = {have:{}, audio:null};
+const clipKey = t => String(t).replace(/[«»"“”]/g,'').replace(/\s+/g,' ').trim();
+(async function loadClips(){
+  try{
+    await Promise.all(BUDDIES.map(async b=>{
+      const m = await fetch(`voices/${b.id}/manifest.json`, {cache:'no-cache'}); if(!m.ok) return;
+      CLIPS.have[b.id] = new Map(Object.values(await m.json()).filter(c=>c && c.file && c.text).map(c=>[clipKey(c.text), c.file]));
+    }));
+  }catch(e){}   // opened as a file, or no recordings yet: voices as before
+})();
+function clipFor(text, b){
+  const f = CLIPS.have[b.id] && CLIPS.have[b.id].get(clipKey(text));
+  return f ? `voices/${b.id}/${encodeURIComponent(f)}` : null;
+}
+function playClip(src){
+  stopClip();
+  return new Promise(res=>{
+    const a = new Audio(src); CLIPS.audio = a;
+    const fin = ok => { a.onended = a.onerror = null; a.fin = null; if(CLIPS.audio===a) CLIPS.audio = null; res(ok); };
+    a.fin = fin; a.onended = ()=>fin(true); a.onerror = ()=>fin(false);
+    a.play().catch(()=>fin(false));
+  });
+}
+function stopClip(){ const a = CLIPS.audio; if(!a) return; a.pause(); if(a.fin) a.fin(false); }
 // Speaks Arabic in the reading buddy's voice. Resolves once it has been said (or could not be).
 function speakAr(text, b){
   b = b || buddy();
+  const clip = clipFor(text, b);
+  if(clip){ hushVoice(); return playClip(clip); }
   if(CAP.tts) return CAP.tts.speak(text, {language:'ar', rate:.85, voice:b.claude}).then(()=>true, e=>{ if(e && e.code==='not_granted') CAP.tts=null; return false; });
   if(!('speechSynthesis' in window)) return Promise.resolve(false);
   speechSynthesis.cancel();
   return ensureVoice().then(ok=>{ if(ok) return say(text, voiceOf(b)); toast(L('No Arabic voice on this device. Try Microsoft Edge, or a Mac or iPad.','لا يوجد صوت عربي على هذا الجهاز. جرّب Microsoft Edge أو جهاز Mac أو iPad.')); return false; });
 }
 function speakWord(w){ speakAr(w); }
-function hushVoice(){ if('speechSynthesis' in window) speechSynthesis.cancel(); if(CAP.tts) try{ CAP.tts.stop(); }catch(e){} }
+function hushVoice(){ stopClip(); if('speechSynthesis' in window) speechSynthesis.cancel(); if(CAP.tts) try{ CAP.tts.stop(); }catch(e){} }
 
 /* ================= microphone ================= */
 // Where Talaqa runs outside the Claude viewer: the same file, hosted by GitHub Pages, and its download.
@@ -1024,7 +1054,7 @@ function score(ops, seconds){
 /* ----- listen first: a model reading, phrase by phrase, nothing scored ----- */
 let listenRun = 0;
 function phrasesOf(toks){ const out=[]; let cur=[]; toks.forEach((t,k)=>{ cur.push(k); if(/[.!?؟،؛:»]$/.test(t.disp) || cur.length>=6){ out.push(cur); cur=[]; } }); if(cur.length) out.push(cur); return out; }
-function stopListen(){ if(!S.listening) return; listenRun++; S.listening=false; if('speechSynthesis' in window) speechSynthesis.cancel(); if(CAP.tts) try{ CAP.tts.stop(); }catch(e){}
+function stopListen(){ if(!S.listening) return; listenRun++; S.listening=false; hushVoice();
   document.querySelectorAll('#passage .w.cur').forEach(e=>e.classList.remove('cur')); document.querySelector('.tg.lf')?.classList.remove('on'); }
 async function listenFirst(){
   if(session) return;
@@ -1033,7 +1063,10 @@ async function listenFirst(){
   const ph = phrasesOf(tokens);
   const mark = i => document.querySelectorAll('#passage .w').forEach((e,k)=>e.classList.toggle('cur', !!ph[i] && ph[i].includes(k)));
   const text = i => ph[i].map(k=>tokens[k].disp).join(' ');
-  if(CAP.tts){
+  const clips = ph.map((_,i)=>clipFor(text(i), buddy()));
+  if(clips.every(Boolean)){
+    for(let i=0;i<ph.length && run===listenRun;i++){ mark(i); await playClip(clips[i]); }
+  } else if(CAP.tts){
     const off = CAP.tts.onLine(({line, id})=>{ if(run===listenRun) mark(id!=null ? +id : line); });
     try{ await CAP.tts.speak(ph.map((x,i)=>({text:text(i), id:String(i), language:'ar', rate:.85, voice:buddy().claude}))); }catch(e){ if(e && e.code==='not_granted') CAP.tts=null; }
     finally{ try{ off(); }catch(e){} }
@@ -1349,7 +1382,7 @@ function quizNext(){
   const R=S.result, Q=R&&R.quiz; if(!Q) return;
   if(Q.i+1 < R.book.quiz.length){ Q.i++; setScreen('quiz'); askQuestion(); return; }
   Q.done = true; setScreen('quiz');
-  if(S.sound) speakAr(quizScore(Q)===R.book.quiz.length ? 'رَائِعٌ! فَهِمْتِ الْقِصَّةَ كُلَّهَا.' : 'أَحْسَنْتِ! كُلُّ إِجَابَةٍ مَوْجُودَةٌ فِي الْقِصَّةِ.');
+  if(S.sound) speakAr(quizScore(Q)===R.book.quiz.length ? QUIZ_END.all : QUIZ_END.some);
 }
 
 function celebrate(){
@@ -1697,7 +1730,7 @@ const ACT = {
   qpick:a=>quizPick(+a.dataset.o),
   qnext:()=>quizNext(),
   qsay:()=>{ const R=S.result; if(R&&R.quiz) speakAr(R.book.quiz[R.quiz.i].q); },
-  qev:()=>{ const R=S.result; if(R&&R.quiz){ const q=R.book.quiz[R.quiz.i]; if(q.ev) speakAr(evSentence(R.book, q.ev).replace(/[«»"]/g,'')); } },
+  qev:()=>{ const R=S.result; if(R&&R.quiz){ const q=R.book.quiz[R.quiz.i]; if(q.ev) speakAr(evSentence(R.book, q.ev)); } },
   openStu:a=>{ S.drawer=+a.dataset.id; renderDrawer(); },
   closeDrawer:()=>{ S.drawer=null; renderDrawer(); },
   approve:a=>{ S.approved[+a.dataset.id]=true; renderDrawer(); renderTeacher(); toast(L('Level change approved','تمت الموافقة على تغيير المستوى')); },
