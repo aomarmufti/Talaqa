@@ -161,7 +161,7 @@ html[dir="rtl"] .tg{padding:6px 14px 6px 8px}
 .tg[aria-pressed="true"] i::after{inset-inline-start:19px}
 .page{margin:4px 26px 0;background:var(--paper);border-radius:28px;padding:clamp(22px,3vw,38px) clamp(22px,3.4vw,46px);direction:rtl;font:500 clamp(26px,3vw,38px)/2.35 var(--ar);box-shadow:0 24px 50px -36px rgba(30,26,51,.5);transition:opacity .18s}
 .page.fade{opacity:0}
-.w{border-radius:10px;padding:0 4px;margin:0 -1px;position:relative;transition:background .25s,color .25s,box-shadow .25s;cursor:pointer}
+.w{border-radius:10px;padding:0 4px;margin:0 -1px;position:relative;transition:background .12s,color .12s,box-shadow .12s;cursor:pointer}
 .w:hover{background:var(--sky-soft)}
 .w.done{color:var(--ink)}
 .w.cur{background:var(--honey);box-shadow:0 6px 16px -8px #C58A00;color:var(--ink);animation:pop .35s var(--ease)}
@@ -169,6 +169,11 @@ html[dir="rtl"] .tg{padding:6px 14px 6px 8px}
 .w.mis{background:var(--rose-soft);box-shadow:inset 0 -3px 0 var(--rose)}
 .w.omit{background:repeating-linear-gradient(135deg,var(--rose-soft) 0 6px,#fff 6px 12px);text-decoration:line-through;text-decoration-color:var(--rose)}
 .w.nr{color:var(--ink-3)}
+/* live read: green as each word is read right, red as soon as it is read wrong */
+.w.ok{background:var(--mint-soft);box-shadow:inset 0 -3px 0 var(--mint)}
+.w.bad{background:#FFCDD4;box-shadow:inset 0 -3px 0 var(--rose);color:#A3112A}
+.w.cur.ok{background:var(--mint);color:#fff;box-shadow:0 6px 16px -8px var(--mint)}
+.w.cur.bad{background:var(--rose);color:#fff;box-shadow:0 6px 16px -8px var(--rose)}
 .w.said{animation:said .6s var(--ease)}
 @keyframes said{0%{background:var(--sky-soft)}100%{background:transparent}}
 .dock{position:sticky;bottom:0;display:flex;align-items:center;justify-content:center;gap:18px;flex-wrap:wrap;padding:18px 22px 22px;background:linear-gradient(rgba(255,248,240,0),var(--cream) 30%)}
@@ -440,7 +445,11 @@ function align(ref, hyp){
     if(D[i][j-1]+0.9<best){best=D[i][j-1]+0.9;b=2}
     D[i][j]=best;B[i][j]=b;
   }
-  const ops=[]; let i=n,j=m;
+  // Same total cost, earliest finish: when the heard words fit equally well ending at several places
+  // (a repeated word: سالم … سالم), take the copy the reader is at, not a later one.
+  let end=n; for(let i=n-1;i>=0;i--) if(D[i][m]+(n-i)<=D[end][m]+(n-end)+1e-9) end=i;
+  const ops=[]; for(let k=n;k>end;k--) ops.push({type:'omit', ref:ref[k-1]});
+  let i=end,j=m;
   while(i>0||j>0){
     const b=B[i][j];
     if(i>0&&j>0&&b===0){ ops.push({type: ref[i-1].n===hyp[j-1]?'ok':'sub', ref:ref[i-1], hyp:hyp[j-1], hi:j-1}); i--;j--; }
@@ -727,7 +736,7 @@ function wireDictation(d){
   d.onPartial(({text})=>{ if(session && session.dict){ session.interim=text; onTranscript(); } });
   d.onFinal(({text})=>{
     if(!session || !session.dict) return;
-    session.finalText += text; session.interim=''; onTranscript();
+    session.finalText = (session.finalText+' '+text).trim(); session.interim=''; onTranscript();
     const ops=align(tokens, tokenizeTranscript(session.finalText));
     const last=ops.filter(o=>o.ref && (o.type==='ok'||o.type==='sub')).pop();
     if(last && last.ref===tokens[tokens.length-1]) setTimeout(()=>finishDictation(), 400);
@@ -873,13 +882,18 @@ function afterScreen(){
 function setScreen(s){ S.screen=s; const scr=$('scr'); if(!scr) return renderStudent(); scr.innerHTML=screenHtml(); scr.scrollTop=0; afterScreen(); }
 
 /* ----- reading states ----- */
-function liveStates(ops){
+function liveStates(ops, tentHi){
   // Live view only (scoring is untouched): a repeated word can briefly align to a later copy of that word.
   // Stop at any match that follows four or more skipped words, so the page never jumps ahead mid-read.
+  // tentHi: index of the recogniser's last, still-changing word. A match there turns green at once,
+  // but a mismatch waits (honey) until the recogniser settles, since it is often a half-heard word.
   const st=tokens.map(()=>({cls:''})); let lastRef=-1, gap=0;
   for(const o of ops){ if(!o.ref) continue; if(o.type==='ok'||o.type==='sub'){ if(gap>=4) break; gap=0; lastRef=tokens.indexOf(o.ref); } else gap++; }
-  ops.forEach(o=>{ if(!o.ref) return; const k=tokens.indexOf(o.ref); if(k<=lastRef) st[k] = o.type==='ok'?{cls:'done'}: o.type==='sub'?{cls:'done mis'}:{cls:'done omit'}; });
-  if(lastRef>=0) st[lastRef]={cls: st[lastRef].cls.includes('mis') ? 'cur mis' : 'cur'};
+  ops.forEach(o=>{ if(!o.ref) return; const k=tokens.indexOf(o.ref); if(k>lastRef) return;
+    st[k] = o.type==='ok' ? {cls:'done ok'}
+          : o.type==='sub' ? (o.hi>=tentHi ? {cls:''} : {cls:'done bad', tip:L(`Heard: ${o.hyp}`, `سُمعت: ${o.hyp}`)})
+          : {cls:'done omit', tip:L('Skipped','متروكة')}; });
+  if(lastRef>=0) st[lastRef].cls += ' cur';
   return st;
 }
 function finalStates(ops, toks){
@@ -948,7 +962,9 @@ function onTranscript(){
   const text = (session.finalText+' '+session.interim).trim();
   const h=$('heardTxt'); if(h) h.textContent = text;
   const hyp = tokenizeTranscript(text);
-  if(hyp.length) renderWords(liveStates(align(tokens, hyp)));
+  // Only the microphone's trailing word is still changing; the demo reader's words are already whole.
+  const tent = session.mode==='live' && session.interim ? hyp.length-1 : Infinity;
+  if(hyp.length) renderWords(liveStates(align(tokens, hyp), tent));
 }
 function stopSession(silent){
   if(!session) return;
@@ -1048,22 +1064,36 @@ function runLive(){
   if(why){ openModal(micSheet, why); return; }
   S.notice = null;
   startSession('live');
-  const rec = new SR(); session.rec = rec;
+  const my = session, rec = new SR(); my.rec = rec;
   rec.lang = 'ar-SA'; rec.continuous = true; rec.interimResults = true; rec.maxAlternatives = 1;
   let committed='';
   rec.onresult = ev=>{
-    if(!session) return;
+    if(session!==my) return;
+    // Rebuild from every result in this run: earlier results can still be interim, and dropping them loses words.
     let fin='', interim='';
-    for(let i=ev.resultIndex;i<ev.results.length;i++){ const res=ev.results[i]; if(res.isFinal) fin+=res[0].transcript+' '; else interim+=res[0].transcript+' '; }
-    if(fin) committed=(committed+' '+fin).trim();
-    session.finalText=committed; session.interim=interim.trim(); onTranscript();
-    const ops=align(tokens, tokenizeTranscript(committed+' '+interim));
+    for(let i=0;i<ev.results.length;i++){ const res=ev.results[i]; if(res.isFinal) fin+=res[0].transcript+' '; else interim+=res[0].transcript+' '; }
+    my.finalText=(committed+' '+fin).trim(); my.interim=interim.trim(); onTranscript();
+    // Last word reached and read right: finish now rather than wait for the recogniser to settle.
+    const ops=align(tokens, tokenizeTranscript(my.finalText+' '+my.interim));
     const last=ops.filter(o=>o.ref && (o.type==='ok'||o.type==='sub')).pop();
-    if(last && last.ref===tokens[tokens.length-1] && fin) setTimeout(()=>session&&stopSession(false),400);
+    if(!my.ending && last && last.ref===tokens[tokens.length-1] && (last.type==='ok' || !my.interim)){
+      my.ending=true; setTimeout(()=>{ if(session===my) stopSession(false); }, 350);
+    }
   };
   rec.onerror = e=>{ if(e.error==='not-allowed'||e.error==='service-not-allowed'){ stopSession(true); setScreen('read'); openModal(micSheet,'denied'); } };
-  rec.onend = ()=>{ if(session && session.active){ try{rec.start()}catch(e){} } };
-  try{ rec.start(); }catch(e){ stopSession(true); openModal(micSheet,'frame'); }
+  rec.onend = ()=>{
+    if(session!==my || !my.active) return;
+    // Chrome ends a run after a pause; keep what it had heard, including words it never finalised, and listen again at once.
+    committed=(my.finalText+' '+my.interim).trim(); my.finalText=committed; my.interim='';
+    try{ rec.start(); }catch(e){}
+  };
+  // Chrome's on-device Arabic model, where installed, answers faster than the server. Never wait long to find out.
+  const local = SR.available ? Promise.race([SR.available({langs:['ar-SA'], processLocally:true}).catch(()=>''), wait(250).then(()=>'')]) : Promise.resolve('');
+  local.then(st=>{
+    if(session!==my) return;
+    if(st==='available') try{ rec.processLocally = true; }catch(e){}
+    try{ rec.start(); }catch(e){ stopSession(true); openModal(micSheet,'frame'); }
+  });
 }
 function micSheet(why){
   const msg = {
