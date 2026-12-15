@@ -1,10 +1,12 @@
-# Talaqa طَلاقة: an Arabic read-aloud coach
+# Talaqa طَلاقة: an AI Arabic reading buddy
 
-A child reads a vowelled Arabic story aloud. Talaqa checks every word, sorts each slip into an
-Arabic-specific reason (dialect, heavy/light letters, dots, long vowels, endings), and tells the
-teacher who needs what tomorrow. After reading, the child's reading buddy asks a few
-multiple-choice questions to check the story was understood. Teachers can write practice stories
-with Claude, and every story is checked by a person before a child sees it.
+Talaqa helps children and young people read Arabic better, and feel more confident doing it.
+A reader reads a vowelled Arabic story aloud. Talaqa follows along word by word, sorts each slip
+into an Arabic-specific reason (dialect, heavy/light letters, dots, long vowels, endings), and
+tells the teacher who needs what tomorrow. After reading, the reader's reading buddy asks a few
+multiple-choice questions to check the story was understood. Teachers write their own stories in
+Talaqa; Claude is an optional helper that can polish a draft or write one from scratch, and every
+story Claude touches is checked by a person before a child sees it.
 
 - **`/`**: the landing page (the original pitch, now public).
 - **`/app/#/demo`**: Hala's scripted read. It works without an account and saves nothing.
@@ -18,7 +20,7 @@ with Claude, and every story is checked by a person before a child sees it.
 | Frontend | Vite + TypeScript, no framework. Two pages: `index.html` (landing) and `app/index.html` (app, hash router). Static files only. |
 | Hosting | GitHub Pages, deployed by `.github/workflows/pages.yml` on every push to `main`. |
 | Database and auth | Supabase Postgres with row level security. Teachers use Supabase Auth (email and password). Children have no accounts and no email. |
-| Server code | Two Supabase Edge Functions (Deno): `student` (class code, PIN sign-in, the child's shelf, scoring and saving reads) and `write-story` (Claude). |
+| Server code | Two Supabase Edge Functions (Deno): `student` (class code, PIN sign-in, the child's shelf, scoring and saving reads) and `write-story` (Claude, optional: polishes a teacher's draft or drafts a story). |
 | Claude | `write-story` calls the Anthropic API from the server with structured JSON output. The API key never reaches the browser. |
 
 ```
@@ -86,7 +88,7 @@ You need a Supabase project, an Anthropic API key and this GitHub repository.
    - the variable `SUPABASE_PROJECT_REF` (the `<ref>` in `https://<ref>.supabase.co`);
    - the secret `SUPABASE_ACCESS_TOKEN`, from supabase.com → Account → Access tokens;
    - the secret `SUPABASE_DB_PASSWORD`;
-   - the secret `ANTHROPIC_API_KEY`, for **Write with Claude**.
+   - the secret `ANTHROPIC_API_KEY`, for **Polish with Claude** and **Draft with Claude**. Without it, teachers still write and add their own stories.
 3. Run **Actions → Deploy Supabase backend → Run workflow**. It also runs by itself when
    `supabase/` changes on `main`. It applies the migrations, deploys both functions, sets the
    Anthropic key and sets the auth Site URL to the GitHub Pages app.

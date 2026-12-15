@@ -184,7 +184,7 @@ function dashHtml(): string {
   const groups = sum.groups.map(([k, arr]) => `<div class="grp"><div class="gh"><span class="sym" lang="ar">${SYM[k]}</span><div><h3>${catLabel(k)}</h3><span>${L(`${arr.length} reader${arr.length > 1 ? "s" : ""} · 15 minutes`, `${arr.length} قرّاء · 15 دقيقة`)}</span></div></div>
       <div class="faces">${arr.slice(0, 10).map((x) => face(x.s)).join("")}</div>
       <div class="mini">${miniLesson(k)}</div>
-      <button class="btn dark sm" data-act="t.studio" data-cat="${k}" data-sids="${arr.map((x) => x.s.id).join(",")}">${L("Write a practice story", "اكتب قصة تدريب")}</button></div>`).join("");
+      <button class="btn dark sm" data-act="t.addPassage" data-cat="${k}" data-sids="${arr.map((x) => x.s.id).join(",")}">${L("Write a practice story", "اكتب قصة تدريب")}</button></div>`).join("");
   const order: Record<Status, number> = { crit: 0, warn: 1, good: 2, none: 3 };
   const rows = [...T.stats].sort((a, b) => Number(b.readToday) - Number(a.readToday) || order[a.status] - order[b.status] || (a.last?.wcpm ?? 0) - (b.last?.wcpm ?? 0));
   const sumE = sum.errorMix.reduce((a, [, v]) => a + v, 0), maxE = sum.errorMix[0]?.[1] ?? 1;
@@ -284,7 +284,7 @@ function renderDrawer(): void {
       ${mv ? `<p><b>${moveTxt(x)}.</b> ${moveWhy(mv.dir)}</p>
         ${x.decided ? `<span class="pill" style="background:var(--mint-soft);color:#0B6E48">${I.check} ${L("Decided", "تم القرار")}</span>` : `<button class="btn dark" data-act="t.approve" data-id="${s.id}">${mv.dir === 0 ? L("Keep level", "إبقاء المستوى") : L("Approve", "موافقة")}</button>`}`
         : `<p>${L("Talaqa suggests a level after the first read.", "تقترح «طلاقة» مستوى بعد أول قراءة.")}</p>`}
-      ${te ? `<button class="btn" data-act="t.studio" data-cat="${te}" data-sids="${s.id}">${L("Practice story", "قصة تدريب")}</button>` : ""}
+      ${te ? `<button class="btn" data-act="t.addPassage" data-cat="${te}" data-sids="${s.id}">${L("Practice story", "قصة تدريب")}</button>` : ""}
       <button class="btn" data-act="t.kiosk" data-id="${s.id}">${L("Student mode on this device", "وضع الطالب على هذا الجهاز")}</button></div></div>
     <div class="dsec chart"><h3>${L("Words a minute", "الكلمات في الدقيقة")}</h3>${trendChart(x)}</div>
     ${readSec}
@@ -321,28 +321,37 @@ function packSheet(): string {
    <p class="meta">${L("Benchmarks are provisional until Arabic reading norms by grade are established. Teachers can overrule any mark; overruled marks count as correct here.", "المعايير مؤقتة حتى توضع معايير القراءة العربية حسب الصف. يمكن للمعلّم إلغاء أي علامة، وتُحسب العلامات الملغاة صحيحة هنا.")}</p>`;
 }
 
-/* ---------------- practice story: write with Claude, then review ---------------- */
-interface StudioCtx { cat: ErrorCategory | null; sids: string[]; busy: boolean; error: string | null }
-let studio: StudioCtx = { cat: null, sids: [], busy: false, error: null };
+/* ---------------- stories: the teacher writes; Claude is an optional helper ---------------- */
+interface StudioCtx { cat: ErrorCategory | null; sids: string[]; busy: boolean; error: string | null; title: string; body: string; level: number; bench: number }
+let studio: StudioCtx = newStudio(null, []);
+
+function newStudio(cat: ErrorCategory | null, sids: string[]): StudioCtx {
+  const kids = T.data?.students.filter((s) => sids.includes(s.id)) ?? [];
+  const level = kids.length ? Math.round(kids.reduce((a, s) => a + s.level, 0) / kids.length) : 6;
+  return { cat, sids, busy: false, error: null, title: "", body: "", level, bench: T.cls?.benchmark_wcpm ?? 60 };
+}
+const studioFrom = (a: HTMLElement) => newStudio((a.dataset.cat || null) as ErrorCategory | null, (a.dataset.sids ?? "").split(",").filter(Boolean));
+const studioKids = () => T.data!.students.filter((s) => studio.sids.includes(s.id));
+const studioDialect = () => studioKids()[0]?.dialect ?? T.data!.students.find((s) => !s.archived)?.dialect ?? "levantine";
+const forKids = () => { const kids = studioKids(); return kids.length ? `<p class="meta">${L("For", "لـ")}: ${kids.map((s) => esc(nameOf(s))).join(getLang() === "ar" ? "، " : ", ")}</p>` : ""; };
+const studioDataset = () => `data-cat="${studio.cat ?? ""}" data-sids="${studio.sids.join(",")}"`;
 
 function studioSheet(): string {
-  const d = T.data!, sids = studio.sids;
-  const kids = d.students.filter((s) => sids.includes(s.id));
-  const level = kids.length ? Math.round(kids.reduce((a, s) => a + s.level, 0) / kids.length) : 6;
-  const dialect = kids[0]?.dialect ?? "levantine";
+  const level = studio.level, dialect = studioDialect();
   const focusOpts = (Object.keys(CATS) as ErrorCategory[]).map((k) => `<option value="${k}" ${k === (studio.cat ?? "dialect") ? "selected" : ""}>${esc(catLabel(k))}</option>`).join("");
   return `<div class="bar"><button class="iconbtn" data-act="closeModal" aria-label="${L("Close", "إغلاق")}">${I.close}</button></div>
-   <h1>${L("Write a practice story", "اكتب قصة تدريب")}${studio.cat ? ` · ${catLabel(studio.cat)}` : ""}</h1>
-   <p class="status-line">${L("Claude writes a fully vowelled story aimed at the sounds this group is missing. It waits in your review queue: check every haraka before any child sees it.", "يكتب Claude قصة مشكولة بالكامل تستهدف الأصوات التي تنقص هذه المجموعة. تنتظر القصة في قائمة المراجعة: راجِع كل حركة قبل أن يراها أي طفل.")}</p>
-   ${kids.length ? `<p class="meta">${L("For", "لـ")}: ${kids.map((s) => esc(nameOf(s))).join(getLang() === "ar" ? "، " : ", ")}</p>` : ""}
+   <h1>${L("Draft a story with Claude", "صُغ قصة مع Claude")}${studio.cat ? ` · ${catLabel(studio.cat)}` : ""}</h1>
+   <p class="status-line">${L("Claude drafts a fully vowelled story from scratch, aimed at the sounds your readers are practising. It waits in your review queue, where you can edit it and check every haraka before any child sees it.", "يصوغ Claude مسودة قصة مشكولة بالكامل من البداية، تستهدف الأصوات التي يتدرّب عليها قرّاؤك. تنتظر في قائمة المراجعة، حيث يمكنك تعديلها ومراجعة كل حركة قبل أن يراها أي طفل.")}</p>
+   ${forKids()}
    ${studio.error ? `<div class="notice" style="margin:10px 0">${esc(studio.error)}</div>` : ""}
    <form data-form="t.write" class="stack two-col">
      <label>${L("Reading level", "مستوى القراءة")}<select name="level">${Array.from({ length: 23 }, (_, i) => `<option value="${i + 1}" ${i + 1 === level ? "selected" : ""}>${L("Level", "المستوى")} ${i + 1}</option>`).join("")}</select></label>
      <label>${L("Topic", "الموضوع")}<input name="topic" maxlength="120" value="${esc(L("A day at the beach", "يوم على الشاطئ"))}"></label>
      <label>${L("Sounds to practise", "الأصوات المستهدفة")}<select name="focus">${focusOpts}</select></label>
      <label>${L("Home dialect", "لهجة البيت")}<select name="dialect">${DIALECTS.map((x) => `<option value="${x.key}" ${x.key === dialect ? "selected" : ""}>${esc(L(x.en, x.ar))}</option>`).join("")}</select></label>
-     <button class="btn dark" type="submit" id="btnGen" style="justify-content:center" ${studio.busy ? "disabled" : ""}>${studio.busy ? `<span class="spin"></span> ${L("Writing… about a minute", "جارٍ الكتابة… نحو دقيقة")}` : L("Write with Claude", "اكتب باستخدام Claude")}</button>
-   </form>`;
+     <button class="btn dark" type="submit" id="btnGen" style="justify-content:center" ${studio.busy ? "disabled" : ""}>${studio.busy ? `<span class="spin"></span> ${L("Writing… about a minute", "جارٍ الكتابة… نحو دقيقة")}` : L("Draft with Claude", "صُغها مع Claude")}</button>
+   </form>
+   <p class="meta" style="margin-top:12px">${L("Prefer to write it yourself?", "تفضّل أن تكتبها بنفسك؟")} <button class="linkb" type="button" data-act="t.addPassage" ${studioDataset()}>${L("Write a story", "اكتب قصة")}</button></p>`;
 }
 
 interface ReviewCtx { id: string; sids: string[]; error: string | null }
@@ -401,7 +410,7 @@ function reviewSheet(): string {
   const editable = p.class_id !== null;
   return `<div class="bar"><button class="iconbtn" data-act="closeModal" aria-label="${L("Close", "إغلاق")}">${I.close}</button></div>
    <h1>${p.status === "in_review" ? L("Check, then assign", "راجِع ثم أرسِل") : L("Story", "القصة")}</h1>
-   <p class="status-line">${p.source === "claude" ? L("Written by Claude. AI still makes harakat mistakes: read every word before approving.", "كتبها Claude. ما زال الذكاء الاصطناعي يخطئ في الحركات: اقرأ كل كلمة قبل الموافقة.") : p.source === "library" ? L("From the Talaqa library.", "من مكتبة «طلاقة».") : L("Added by your school.", "أضافتها مدرستك.")}</p>
+   <p class="status-line">${p.source === "claude" ? (p.band_en === "Class story" ? L("Claude polished your draft. AI still makes harakat mistakes: read every word before approving.", "نقّح Claude مسودتك. ما زال الذكاء الاصطناعي يخطئ في الحركات: اقرأ كل كلمة قبل الموافقة.") : L("Claude drafted this story. AI still makes harakat mistakes: read every word before approving.", "صاغ Claude هذه القصة. ما زال الذكاء الاصطناعي يخطئ في الحركات: اقرأ كل كلمة قبل الموافقة.")) : p.source === "library" ? L("From the Talaqa library.", "من مكتبة «طلاقة».") : L("Added by your school.", "أضافتها مدرستك.")}</p>
    ${review.error ? `<div class="notice" style="margin:10px 0">${esc(review.error)}</div>` : ""}
    <form data-form="t.approve" class="studio">
      <div>
@@ -472,23 +481,30 @@ function libraryHtml(): string {
       <span>${L("Level", "المستوى")} ${p.level} · ${p.status === "in_review" ? `<span class="chip">${L("Needs review", "بحاجة إلى مراجعة")}</span>` : esc(L(p.band_en || "Class story", p.band_ar || "قصة الصف"))}${assignedCount(p) ? ` · ${L(`${assignedCount(p)} assigned`, `أُرسلت إلى ${assignedCount(p)}`)}` : ""}</span></button>`;
   const tabs: [TeacherState["libTab"], string, number][] = [["review", L("Needs review", "بحاجة إلى مراجعة"), inReview.length], ["class", L("Class stories", "قصص الصف"), mine.length], ["library", L("Talaqa library", "مكتبة «طلاقة»"), lib.length]];
   return `<div class="thead"><div><h1>${L("Library", "المكتبة")}</h1><p>${L("Children see approved stories near their level, and anything you assign them.", "يرى الأطفال القصص المعتمدة القريبة من مستواهم، وما ترسله إليهم.")}</p></div>
-     <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-act="t.addPassage">${L("Add your own story", "أضف قصتك")}</button><button class="btn dark" data-act="t.studio" data-cat="" data-sids="">${L("Write with Claude", "اكتب باستخدام Claude")}</button></div></div>
+     <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn dark" data-act="t.addPassage" data-cat="" data-sids="">${L("Write a story", "اكتب قصة")}</button><button class="btn" data-act="t.studio" data-cat="" data-sids="">${L("Draft with Claude", "صُغ قصة مع Claude")}</button></div></div>
    <nav class="tabs sub">${tabs.map(([k, t, n]) => `<button data-act="t.libTab" data-tab="${k}" aria-current="${tab === k}">${t} <span class="badge ${k === "review" && n ? "" : "muted"}">${n}</span></button>`).join("")}</nav>
    ${list.length ? `<div class="shelf lib">${list.map(book).join("")}</div>`
-     : emptyHtml(tab === "review" ? L("Nothing to review", "لا شيء للمراجعة") : L("No class stories yet", "لا قصص للصف بعد"), tab === "review" ? L("Stories Claude writes wait here until you approve them.", "تنتظر القصص التي يكتبها Claude هنا حتى توافق عليها.") : L("Add a story you already use, or write one with Claude.", "أضف قصة تستخدمها، أو اكتب واحدة باستخدام Claude."), "")}`;
+     : emptyHtml(tab === "review" ? L("Nothing to review", "لا شيء للمراجعة") : L("No class stories yet", "لا قصص للصف بعد"), tab === "review" ? L("Stories Claude polishes or drafts wait here until you approve them.", "تنتظر هنا القصص التي ينقّحها Claude أو يصوغها حتى توافق عليها.") : L("Write a story, or paste one you already use. Claude can help if you'd like.", "اكتب قصة، أو الصق قصة تستخدمها. ويمكن لـClaude أن يساعدك إن أردت."), "")}`;
 }
 
 function addPassageSheet(): string {
+  const st = studio;
   return `<div class="bar"><button class="iconbtn" data-act="closeModal" aria-label="${L("Close", "إغلاق")}">${I.close}</button></div>
-   <h1>${L("Add your own story", "أضف قصتك")}</h1>
-   <p class="status-line">${L("Paste a fully vowelled passage. Talaqa checks every word the child reads against it.", "الصق نصًا مشكولًا بالكامل. تقارن «طلاقة» كل كلمة يقرؤها الطفل به.")}</p>
+   <h1>${L("Write a story", "اكتب قصة")}${st.cat ? ` · ${catLabel(st.cat)}` : ""}</h1>
+   <p class="status-line">${L("Write or paste your story, fully vowelled. Talaqa follows the reader through it word by word.", "اكتب قصتك أو الصقها، مشكولة بالكامل. تتابع «طلاقة» القارئ فيها كلمةً كلمة.")}${st.cat ? ` ${L(`Use plenty of words that practise ${catLabel(st.cat)}.`, `أكثِر من الكلمات التي تدرّب على: ${catLabel(st.cat)}.`)}` : ""}</p>
+   ${forKids()}
+   ${st.error ? `<div class="notice" style="margin:10px 0">${esc(st.error)}</div>` : ""}
    <form data-form="t.addPassage" class="stack">
-     <label>${L("Title", "العنوان")}<input name="title" lang="ar" dir="rtl" required maxlength="120"></label>
-     <label>${L("Story text", "نص القصة")}<textarea name="body" lang="ar" dir="rtl" rows="8" required maxlength="6000" class="page-in"></textarea></label>
-     <div class="two-col"><label>${L("Reading level", "مستوى القراءة")}<select name="level">${Array.from({ length: 23 }, (_, i) => `<option ${i + 1 === 6 ? "selected" : ""}>${i + 1}</option>`).join("")}</select></label>
-     <label>${L("Benchmark (words a minute)", "المعيار (كلمة في الدقيقة)")}<input name="bench" type="number" min="10" max="250" value="${T.cls?.benchmark_wcpm ?? 60}"></label></div>
-     <button class="btn dark" type="submit">${L("Add to class stories", "أضف إلى قصص الصف")}</button>
-   </form>`;
+     <label>${L("Title", "العنوان")}<input name="title" lang="ar" dir="rtl" required maxlength="120" value="${esc(st.title)}"></label>
+     <label>${L("Story text", "نص القصة")}<textarea name="body" lang="ar" dir="rtl" rows="8" required maxlength="6000" class="page-in">${esc(st.body)}</textarea></label>
+     <div class="two-col"><label>${L("Reading level", "مستوى القراءة")}<select name="level">${Array.from({ length: 23 }, (_, i) => `<option value="${i + 1}" ${i + 1 === st.level ? "selected" : ""}>${i + 1}</option>`).join("")}</select></label>
+     <label>${L("Benchmark (words a minute)", "المعيار (كلمة في الدقيقة)")}<input name="bench" type="number" min="10" max="250" value="${st.bench}"></label></div>
+     <div style="display:flex;gap:8px;flex-wrap:wrap">
+       <button class="btn dark" type="submit" ${st.busy ? "disabled" : ""}>${st.sids.length ? L("Add and assign", "أضف وأرسِل") : L("Add to class stories", "أضف إلى قصص الصف")}</button>
+       <button class="btn" type="button" data-act="t.polish" ${st.busy ? "disabled" : ""}>${st.busy ? `<span class="spin"></span> ${L("Polishing… about a minute", "جارٍ التنقيح… نحو دقيقة")}` : L("Polish with Claude", "نقّحها مع Claude")}</button>
+     </div>
+   </form>
+   <p class="meta" style="margin-top:12px">${L("Claude is optional. It can add harakat, fix slips and fit your story to the level, and you check every word before a child reads it.", "Claude اختياري: يمكنه إضافة الحركات وتصحيح الأخطاء وملاءمة قصتك للمستوى، وتراجع أنت كل كلمة قبل أن يقرأها أي طفل.")} <button class="linkb" type="button" data-act="t.studio" ${studioDataset()}>${L("Or have Claude draft one from scratch", "أو دع Claude يصوغ قصة من البداية")}</button></p>`;
 }
 
 /* ---------------- settings ---------------- */
@@ -530,11 +546,28 @@ export const teacherActions: Record<string, (a: HTMLElement) => void> = {
     review = { id: a.dataset.id!, sids: p ? T.data!.assignments.filter((x) => x.passage_id === p.id).map((x) => x.student_id) : [], error: null };
     openModal(reviewSheet);
   },
-  "t.studio": (a) => {
-    studio = { cat: (a.dataset.cat || null) as ErrorCategory | null, sids: (a.dataset.sids ?? "").split(",").filter(Boolean), busy: false, error: null };
-    openModal(studioSheet);
+  "t.studio": (a) => { studio = studioFrom(a); openModal(studioSheet); },
+  "t.addPassage": (a) => { studio = studioFrom(a); openModal(addPassageSheet); },
+  "t.polish": (a) => {
+    const fd = new FormData(a.closest("form")!);
+    studio.title = String(fd.get("title") ?? "").trim();
+    studio.body = String(fd.get("body") ?? "").trim();
+    studio.level = Number(fd.get("level")) || studio.level;
+    studio.bench = Number(fd.get("bench")) || studio.bench;
+    studio.error = studio.body ? null : L("Write a draft first, or have Claude draft one from scratch.", "اكتب مسودة أولًا، أو دع Claude يصوغ قصة من البداية.");
+    studio.busy = !!studio.body;
+    refreshModal();
+    if (!studio.body) return;
+    api.writeStory({ class_id: T.cls!.id, level: studio.level, topic: "", focus: studio.cat ?? "other", dialect: studioDialect(), draft: studio.body, title: studio.title })
+      .then((p) => {
+        studio.busy = false;
+        T.data!.passages.push(p);
+        review = { id: p.id, sids: studio.sids, error: null };
+        render();
+        openModal(reviewSheet);
+      })
+      .catch((e) => { studio.busy = false; studio.error = errMsg(e); refreshModal(); });
   },
-  "t.addPassage": () => openModal(addPassageSheet),
   "t.cards": () => openModal(cardsSheet),
   "t.copyCode": () => void copyText(T.cls?.join_code ?? "").then((ok) => toast(ok ? L("Copied", "تم النسخ") : T.cls?.join_code ?? "")),
   "t.copyMsg": () => {
@@ -682,8 +715,10 @@ export const teacherForms: Record<string, (f: HTMLFormElement, btn: HTMLElement 
   })),
   "t.addPassage": (f, btn) => void run(() => busy(btn, L("Adding…", "جارٍ الإضافة…"), async () => {
     const fd = new FormData(f);
-    await api.addPassage({ class_id: T.cls!.id, title: String(fd.get("title")).trim(), body: String(fd.get("body")).trim(), level: Number(fd.get("level")), benchmark_wcpm: Number(fd.get("bench")) || 60, band_en: "Class story", band_ar: "قصة الصف" });
+    const p = await api.addPassage({ class_id: T.cls!.id, title: String(fd.get("title")).trim(), body: String(fd.get("body")).trim(), level: Number(fd.get("level")), benchmark_wcpm: Number(fd.get("bench")) || 60, band_en: "Class story", band_ar: "قصة الصف" });
+    await api.assign(p.id, studio.sids);
     closeModal();
+    if (studio.sids.length) toast(L(`Assigned to ${studio.sids.length} reader${studio.sids.length > 1 ? "s" : ""}`, `أُرسلت إلى ${studio.sids.length} قارئ`));
     T.libTab = "class";
     await reload();
   })),

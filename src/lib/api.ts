@@ -200,7 +200,8 @@ export async function unassign(id: string): Promise<void> {
   must(await db().from("assignments").delete().eq("id", id).select("id"));
 }
 
-export async function writeStory(input: { class_id: string; level: number; topic: string; focus: string; dialect: string }): Promise<Passage> {
+/** Claude, as an optional helper: polishes the teacher's `draft` when one is given, otherwise drafts a story from scratch. */
+export async function writeStory(input: { class_id: string; level: number; topic: string; focus: string; dialect: string; draft?: string; title?: string }): Promise<Passage> {
   const r = await callFunction<{ passage: Passage }>("write-story", input, await teacherHeaders());
   return r.passage;
 }
