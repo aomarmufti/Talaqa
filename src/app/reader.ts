@@ -20,7 +20,7 @@ import {
 import { $, bidi, esc, reduced, store, toast, wait } from "../lib/util.ts";
 import { DEMO_BOOKS, DEMO_KID, type DemoBook } from "./demo-data.ts";
 import { buildSimScript, passageSegments, practiceSegments, simSegments, type SimEvent } from "./sim.ts";
-import { fmtTime, liveStates, wordsHtml, type WordState } from "./words.ts";
+import { fmtTime, keepMarks, liveStates, wordsHtml, type WordState } from "./words.ts";
 import { closeModal, openModal } from "./ui.ts";
 
 type Screen = "home" | "read" | "result" | "quiz";
@@ -55,6 +55,8 @@ interface Session {
   rec: Listener | EarsListener | null;
   /** Misreads seen in the previous read of the phrase still being spoken (see liveStates). */
   memo: Set<string>;
+  /** What each word last showed in this read (see keepMarks). */
+  shown: WordState[];
   /** The reader's voice is on the line right now (cloud listener only). */
   voice?: boolean;
   ending?: boolean;
@@ -373,7 +375,7 @@ function animateBars(on: boolean): void {
 function startSession(mode: Session["mode"]): void {
   stopSession(true);
   stopListen();
-  session = { mode, finalText: "", interim: "", t0: performance.now(), simTime: 0, timeouts: [], rec: null, memo: new Set() };
+  session = { mode, finalText: "", interim: "", t0: performance.now(), simTime: 0, timeouts: [], rec: null, memo: new Set(), shown: [] };
   R!.result = null;
   setScreen("read");
   renderWords(R!.tokens.map(() => ({ cls: "" })));
@@ -394,7 +396,7 @@ function onTranscript(): void {
   const hyp = tokenizeTranscript(text);
   // The microphone's unsettled words are still changing; the demo reader's words are already whole.
   const tent = session.mode === "live" && session.interim ? tokenizeTranscript(session.finalText).length : Infinity;
-  if (hyp.length) renderWords(liveStates(R.tokens, align(R.tokens, hyp), tent, session.memo));
+  if (hyp.length) renderWords(keepMarks(session.shown, liveStates(R.tokens, align(R.tokens, hyp), tent, session.memo)));
 }
 
 function stopSession(silent: boolean): void {

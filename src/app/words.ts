@@ -16,14 +16,21 @@ export interface WordState { cls: string; tip?: string }
  */
 export function liveStates(tokens: Token[], ops: Op[], tentHi = Infinity, memo?: Set<string>): WordState[] {
   const st: WordState[] = tokens.map(() => ({ cls: "" }));
-  let lastRef = -1, gap = 0, lastSettled = -1;
+  let lastRef = -1, gap = 0, lastSettled = -1, lastOk = -1;
   for (const o of ops) {
     if (o.type === "ins" || o.type === "nr") continue;
     if (o.type === "ok" || o.type === "sub") {
       if (gap >= 4) break;
       gap = 0; lastRef = o.k;
+      if (o.type === "ok") lastOk = o.k;
       if (o.hi < tentHi) lastSettled = o.k;
     } else gap++;
+  }
+  // The last word heard was misread and lines up only by skipping words (a repeat matched to a word
+  // further on, say): wait for the next word read right before marking anything after the last one.
+  if (lastRef > lastOk && ops.some((o) => o.type === "omit" && o.k > lastOk && o.k < lastRef)) {
+    lastRef = lastOk;
+    lastSettled = Math.min(lastSettled, lastOk);
   }
   const seen = new Set<string>();
   for (const o of ops) {
@@ -40,6 +47,22 @@ export function liveStates(tokens: Token[], ops: Op[], tentHi = Infinity, memo?:
   if (memo) { memo.clear(); seen.forEach((x) => memo.add(x)); }
   if (lastRef >= 0) st[lastRef].cls = (st[lastRef].cls + " cur").trim();
   return st;
+}
+
+/**
+ * Live colours never step back to blank: a word that has been marked keeps its mark until it is
+ * marked again (red to green after a self-correction, say), so it doesn't vanish and come back while
+ * the listener is still unsure. `shown` is what each word last showed, and is updated in place.
+ */
+export function keepMarks(shown: WordState[], next: WordState[]): WordState[] {
+  return next.map((s, k) => {
+    const cur = /\bcur\b/.test(s.cls), base = s.cls.replace(/\s*\bcur\b/, "").trim();
+    const prev = shown[k];
+    const keep = !base && prev?.cls ? prev : null;
+    if (!keep) shown[k] = { cls: base, tip: s.tip };
+    const out = keep ?? shown[k];
+    return cur ? { cls: (out.cls + " cur").trim(), tip: out.tip } : { ...out };
+  });
 }
 
 /** States for a finished read, from its stored errors. Overruled marks show as correct. */
