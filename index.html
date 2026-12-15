@@ -232,6 +232,61 @@ html[lang="ar"] .win h3{letter-spacing:0}
 .confetti{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:4}
 .confetti span{position:absolute;top:-40px;font:700 26px/1 var(--ar);animation:fall linear forwards}
 @keyframes fall{to{transform:translateY(105vh) rotate(540deg);opacity:.9}}
+/* reading buddy */
+.buddies{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;padding:0 26px 6px}
+.bud{display:flex;align-items:center;gap:12px;text-align:start;background:var(--paper);border-radius:20px;padding:10px 14px;min-height:64px;box-shadow:0 12px 28px -22px rgba(30,26,51,.6);transition:transform .25s var(--ease)}
+.bud:hover{transform:translateY(-2px)}
+.bud[aria-pressed="true"]{box-shadow:0 0 0 3px var(--sun),0 12px 28px -22px rgba(30,26,51,.6)}
+.bud b{display:block;font-size:16px}
+.bud div span{display:block;font-size:13px;color:var(--ink-2)}
+.bava{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;font:700 20px/1 var(--ar);color:#fff;flex:none;position:relative}
+.bava.sm{width:26px;height:26px;font-size:13px}
+.bud.talk .bava::after{content:"";position:absolute;inset:-5px;border-radius:50%;border:2px solid currentColor;animation:ring 1.2s ease-out infinite}
+@media(max-width:620px){.buddies{grid-template-columns:1fr}}
+/* comprehension quiz */
+.qinvite{display:flex;align-items:center;gap:14px;background:var(--sky-soft);border-radius:22px;padding:14px 16px;margin-bottom:12px}
+.qinvite .qi{width:52px;height:52px;border-radius:16px;background:var(--sky);color:#fff;display:grid;place-items:center;font:700 26px/1 var(--ar);flex:none}
+.qinvite b{display:block;font-size:16px}
+.qinvite span{font-size:13.5px;color:var(--ink-2)}
+.qinvite .go{margin-inline-start:auto;flex:none}
+.qinvite.done{background:var(--mint-soft)}.qinvite.done .qi{background:var(--mint)}
+@container (max-width:430px){.qinvite{flex-wrap:wrap}.qinvite .go{margin-inline-start:0;width:100%}}
+.qdots{display:flex;gap:6px;margin-inline-start:auto}
+.qdots i{width:12px;height:12px;border-radius:50%;background:var(--line)}
+.qdots i.on{background:var(--sun)}.qdots i.ok{background:var(--mint)}.qdots i.no{background:var(--warn)}
+.quiz{max-width:860px;margin:0 auto;padding:6px 26px 30px}
+.qcard{background:var(--paper);border-radius:30px;padding:clamp(18px,3vw,30px);box-shadow:0 24px 50px -36px rgba(30,26,51,.5)}
+.qhead{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:14px;color:var(--ink-2)}
+.qtag{font-weight:600;padding:4px 12px;border-radius:999px;background:var(--honey-soft);color:#6B4C00}
+.qtag.think{background:#EDE9FF;color:#4A3FD1}
+.qq{display:flex;align-items:flex-start;gap:12px;margin:14px 0 4px;direction:rtl;font:700 clamp(26px,3vw,34px)/1.7 var(--ar)}
+.qen{margin:0 0 14px;color:var(--ink-3);font-size:14px}
+.sbtn{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:var(--sky-soft);color:var(--sky);flex:none;margin-top:6px}
+.opts{display:grid;gap:10px;direction:rtl;margin-top:10px}
+.opt{display:flex;align-items:center;gap:8px}
+.opt .pick{flex:1;display:flex;align-items:center;gap:14px;text-align:right;padding:12px 16px;border-radius:20px;background:var(--cream);border:2px solid var(--line);font:600 clamp(22px,2.4vw,28px)/1.6 var(--ar);min-height:64px;transition:transform .2s var(--ease),background .2s,border-color .2s}
+.opt .pick:hover{border-color:var(--sky)}
+.opt .pick .ab{width:36px;height:36px;border-radius:50%;background:var(--paper);display:grid;place-items:center;font:700 18px/1 var(--ar);flex:none;box-shadow:0 1px 4px rgba(30,26,51,.15)}
+.opt.right .pick{background:var(--mint-soft);border-color:var(--mint)}.opt.right .ab{background:var(--mint);color:#fff}
+.opt.wrong .pick{background:var(--rose-soft);border-color:var(--rose)}.opt.now .pick{animation:shake .4s}.opt.wrong .ab{background:var(--rose);color:#fff}
+.opt.dim .pick{opacity:.45}
+@keyframes shake{25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+.qfb{margin-top:16px;border-radius:22px;padding:16px 18px;animation:pop .3s var(--ease)}
+.qfb.ok{background:var(--mint-soft)}.qfb.no{background:var(--honey-soft)}
+.qfb>b{display:block;font-size:18px}
+.qfb .ev{display:flex;align-items:center;gap:10px;margin-top:10px;background:var(--paper);border-radius:16px;padding:8px 12px;direction:rtl;font:500 22px/1.8 var(--ar)}
+.qfb .ev mark{background:var(--honey);border-radius:6px;padding:0 3px;color:inherit}
+.qfb .lbl{font-size:13px;color:var(--ink-2);margin-top:8px;display:block}
+.qfoot{display:flex;justify-content:flex-end;margin-top:16px}
+.qsum{text-align:center}
+.qsum .big{font-size:64px;font-weight:600;letter-spacing:-.03em;line-height:1.1;margin-top:8px}
+.qsum ul{list-style:none;padding:0;margin:18px auto;max-width:560px;text-align:start;display:grid;gap:8px}
+.qsum li{display:flex;align-items:center;gap:10px;background:var(--cream);border-radius:16px;padding:10px 14px;direction:rtl;font:500 19px/1.6 var(--ar)}
+.qsum li i{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;color:#fff;font:700 13px/1 var(--ui);font-style:normal;flex:none}
+.qsum .resbtns{justify-content:center}
+.qrow{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line);font-size:14px}
+.qrow .qt{flex:1;font:500 17px/1.7 var(--ar);direction:rtl;text-align:start}
+.qrow i{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;color:#fff;font:700 12px/1 var(--ui);font-style:normal;flex:none}
 
 /* ---------- teacher ---------- */
 .tch{max-width:1280px;margin:0 auto;padding:26px max(3vw,16px) 60px}
@@ -562,6 +617,35 @@ const PASSAGES = [
   text:'مَرْحَبًا! اسْمِي آدَمُ. أَنَا مِنْ لَنْدَن. عُمْرِي ثَمَانِي سَنَوَاتٍ. أَدْرُسُ فِي مَدْرَسَةٍ فِي دُبَيّ. أُحِبُّ كُرَةَ الْقَدَمِ وَالرَّسْمَ.',
   sim:{ 'عمري':{sub:'امري', say:'أَمْرِي'}, 'سنوات':{sub:'سنوت', say:'سَنَوَتٍ'}, 'مدرسه':{selfcorrect:'مدرس', scSay:'مُدَرِّس'} } },
 ];
+/* Comprehension questions. t: 'find' (the answer is written in the story) or 'think' (it has to be worked out).
+   o: the choices, a: the right one, ev: the words in the story that prove it (copied exactly, so they can be highlighted). */
+const QUIZ = {
+ A:[{t:'find', q:'مَا اسْمُ الْقِطَّةِ؟', en:"What is the cat's name?", o:['لَيْلَى','لُولُو','سَارَةُ'], a:1, ev:'اسْمُهَا لُولُو'},
+    {t:'find', q:'مَا لَوْنُ لُولُو؟', en:'What colour is Lulu?', o:['أَسْوَدُ','أَحْمَرُ','أَبْيَضُ'], a:2, ev:'لَوْنُهَا أَبْيَضُ'},
+    {t:'find', q:'أَيْنَ تَنَامُ لُولُو؟', en:'Where does Lulu sleep?', o:['عَلَى سَرِيرِي','فِي الْحَدِيقَةِ','تَحْتَ الطَّاوِلَةِ'], a:0, ev:'تَنَامُ لُولُو عَلَى سَرِيرِي'}],
+ B:[{t:'find', q:'مَعَ مَنْ ذَهَبَ سَالِمٌ إِلَى السُّوقِ؟', en:'Who did Salem go to the market with?', o:['مَعَ أُمِّهِ','مَعَ جَدِّهِ','مَعَ صَدِيقِهِ'], a:1, ev:'ذَهَبَ سَالِمٌ مَعَ جَدِّهِ'},
+    {t:'find', q:'مَاذَا اشْتَرَى الْجَدُّ؟', en:'What did Grandad buy?', o:['حَلِيبًا وَعَسَلًا','كُتُبًا وَأَقْلَامًا','طَمَاطِمَ وَبُرْتُقَالًا وَخُبْزًا'], a:2, ev:'اشْتَرَى جَدُّهُ طَمَاطِمَ حَمْرَاءَ وَبُرْتُقَالًا وَخُبْزًا سَاخِنًا'},
+    {t:'think', q:'كَيْفَ كَانَ شُعُورُ سَالِمٍ فِي آخِرِ الرِّحْلَةِ؟', en:'How did Salem feel at the end of the trip?', o:['سَعِيدًا','حَزِينًا','خَائِفًا'], a:0, ev:'شُكْرًا يَا جَدِّي، كَانَتْ رِحْلَةً مُمْتِعَةً'}],
+ C:[{t:'find', q:'أَيْنَ تَعِيشُ النَّحْلَةُ؟', en:'Where does the bee live?', o:['فِي خَلِيَّةٍ','فِي شَجَرَةٍ','فِي الْبَحْرِ'], a:0, ev:'تَعِيشُ النَّحْلَةُ فِي خَلِيَّةٍ كَبِيرَةٍ'},
+    {t:'find', q:'مَاذَا يَجْمَعُ بَعْضُ النَّحَلَاتِ مِنَ الْأَزْهَارِ؟', en:'What do some bees collect from the flowers?', o:['الْمَاءَ','الرَّحِيقَ','الرَّمْلَ'], a:1, ev:'يَجْمَعُ الرَّحِيقَ مِنَ الْأَزْهَارِ'},
+    {t:'think', q:'لِمَاذَا تَرْقُصُ النَّحْلَةُ رَقْصَةً خَاصَّةً؟', en:'Why does the bee do a special dance?', o:['لِتَلْعَبَ مَعَ أَخَوَاتِهَا','لِأَنَّهَا خَائِفَةٌ','لِتُخْبِرَ أَخَوَاتِهَا بِمَكَانِ الطَّعَامِ'], a:2, ev:'فَتَفْهَمُ أَخَوَاتُهَا مَكَانَ الطَّعَامِ'},
+    {t:'think', q:'مَا الْفِكْرَةُ الرَّئِيسَةُ فِي الْقِصَّةِ؟', en:'What is the main idea of the story?', o:['النَّحَلَاتُ تَتَعَاوَنُ','النَّحْلَةُ تَعِيشُ وَحْدَهَا','الْأَزْهَارُ جَمِيلَةٌ'], a:0, ev:'وَهَكَذَا تَتَعَاوَنُ النَّحَلَاتُ'}],
+ D:[{t:'find', q:'مَا اسْمُ الْوَلَدِ؟', en:"What is the boy's name?", o:['عُمَرُ','آدَمُ','سَالِمٌ'], a:1, ev:'اسْمِي آدَمُ'},
+    {t:'find', q:'مِنْ أَيْنَ آدَمُ؟', en:'Where is Adam from?', o:['مِنْ لَنْدَن','مِنْ دُبَيّ','مِنْ عَمَّانَ'], a:0, ev:'أَنَا مِنْ لَنْدَن'},
+    {t:'find', q:'مَاذَا يُحِبُّ آدَمُ؟', en:'What does Adam like?', o:['السِّبَاحَةَ','الْقِطَطَ','كُرَةَ الْقَدَمِ وَالرَّسْمَ'], a:2, ev:'أُحِبُّ كُرَةَ الْقَدَمِ وَالرَّسْمَ'}],
+};
+PASSAGES.forEach(p=>{ p.quiz = QUIZ[p.id]; });
+/* Reading buddies: the classmate (or teacher) whose voice reads the model reading, the words and the questions. */
+const BUDDIES = [
+  {id:'salma', en:'Salma', ar:'سَلْمَى', roleEn:'Classmate', roleAr:'زميلة في الصف', kind:'girl', col:'#E5384F', claude:'airy',
+   hello:'مَرْحَبًا يَا هَالَةُ! أَنَا سَلْمَى، صَدِيقَتُكِ فِي الصَّفِّ. هَيَّا نَقْرَأُ مَعًا!'},
+  {id:'omar', en:'Omar', ar:'عُمَر', roleEn:'Classmate', roleAr:'زميل في الصف', kind:'boy', col:'#2E7CF6', claude:'rounded',
+   hello:'أَهْلًا يَا هَالَةُ! أَنَا عُمَرُ. أُحِبُّ الْقِصَصَ كَثِيرًا!'},
+  {id:'huda', en:'Ms Huda', ar:'الْمُعَلِّمَةُ هُدَى', roleEn:'Teacher', roleAr:'المعلّمة', kind:'adult', col:'#14A06B', claude:'buttery',
+   hello:'مَرْحَبًا يَا هَالَةُ. سَأَقْرَأُ لَكِ الْقِصَّةَ بِهُدُوءٍ.'},
+];
+const PRAISE = ['أَحْسَنْتِ يَا هَالَةُ!','رَائِعٌ! إِجَابَةٌ صَحِيحَةٌ.','مُمْتَازٌ!'];
+const RETRY = 'لَا بَأْسَ. لِنَبْحَثْ فِي الْقِصَّةِ مَعًا.';
 const FOCUS = [
   {en:'ت / ط (plain vs emphatic t)', ar:'ت / ط (المرقّق والمفخّم)'},
   {en:'س / ص (plain vs emphatic s)', ar:'س / ص (المرقّق والمفخّم)'},
@@ -582,7 +666,9 @@ const SAMPLE_GEN = {
   passage:'فِي يَوْمِ السَّبْتِ ذَهَبَ طَارِقٌ مَعَ أُسْرَتِهِ إِلَى الشَّاطِئِ. بَنَى طَارِقٌ بَيْتًا مِنَ الرَّمْلِ، وَرَأَى طَائِرًا أَبْيَضَ يَطِيرُ فَوْقَ الْمَاءِ. شَرِبَ عَصِيرَ تُفَّاحٍ بَارِدًا، ثُمَّ جَمَعَ أَصْدَافًا مُلَوَّنَةً. قَالَ طَارِقٌ: «مَا أَجْمَلَ الْبَحْرَ!»',
   focusIdx:3, dialectIdx:0,
   glossary:[{dialect:'راح', msa:'ذَهَبَ', en:'went'},{dialect:'عَمَّر', msa:'بَنَى', en:'built'},{dialect:'شاف', msa:'رَأَى', en:'saw'},{dialect:'شَطّ', msa:'شَاطِئ', en:'beach'}],
-  questions:['مَعَ مَنْ ذَهَبَ طَارِقٌ إِلَى الشَّاطِئِ؟','مَاذَا بَنَى طَارِقٌ مِنَ الرَّمْلِ؟','مَاذَا جَمَعَ طَارِقٌ فِي آخِرِ الْيَوْمِ؟']
+  quiz:[{t:'find', q:'مَعَ مَنْ ذَهَبَ طَارِقٌ إِلَى الشَّاطِئِ؟', en:'Who did Tariq go to the beach with?', o:['مَعَ أُسْرَتِهِ','مَعَ مُعَلِّمِهِ','وَحْدَهُ'], a:0, ev:'ذَهَبَ طَارِقٌ مَعَ أُسْرَتِهِ'},
+        {t:'find', q:'مَاذَا بَنَى طَارِقٌ مِنَ الرَّمْلِ؟', en:'What did Tariq build from sand?', o:['سَفِينَةً','بَيْتًا','سَيَّارَةً'], a:1, ev:'بَنَى طَارِقٌ بَيْتًا مِنَ الرَّمْلِ'},
+        {t:'think', q:'هَلْ أَحَبَّ طَارِقٌ الْبَحْرَ؟', en:'Did Tariq like the sea?', o:['لَا، كَانَ خَائِفًا','لَا، كَانَ حَزِينًا','نَعَمْ، أَحَبَّهُ كَثِيرًا'], a:2, ev:'مَا أَجْمَلَ الْبَحْرَ'}]
 };
 const PAIRS = {'ذد':['ذَهَب','دَهَب'],'ذز':['ذَهَب','زَهَب'],'ثت':['ثَوْب','تَوْب'],'ثس':['ثَوْب','سَوْب'],'صس':['صَيْف','سَيْف'],'طت':['طِين','تِين'],'ضد':['ضَار','دَار'],'عا':['عَمَل','أَمَل'],'قك':['قَلْب','كَلْب'],'حه':['حَرَم','هَرَم']};
 const SYM = {dialect:'ث ذ ق', emphatic:'ط ص ض', dots:'ب ت ث', longvowel:'ا و ي', ending:'ـُ ـَ ـِ', guess:'كَلِمَة', omission:'…', other:'؟'};
@@ -678,15 +764,30 @@ const median = arr=>{const s=[...arr].sort((a,b)=>a-b);return s[Math.floor(s.len
 /* ================= state ================= */
 const S = {view: store.get('talaqa_view') || 'story', slide:0, screen:'home', harakat:true, sound:true,
            book: PASSAGES[1], lastStates:null, result:null, drawer:null, modal:null, approved:{}, assigned:{}, notice:null,
-           gen: SAMPLE_GEN, genLive:false, genMsg:null, showErrTable:false};
+           gen: SAMPLE_GEN, genLive:false, genMsg:null, showErrTable:false, buddy: store.get('talaqa_buddy') || 'salma'};
 let tokens = tokenizePassage(S.book.text), session = null;
 
 /* ================= voice ================= */
-const V = {ar:null};
+const V = {ar:null, girl:null, boy:null};
+// Device voices are adult voices. A classmate is made from one by raising the pitch: a woman's voice
+// a little, a man's voice more. Names are those of the common Arabic voices on Mac, Windows, Edge and Chrome.
+const FEMALE = /female|zariyah|salma|fatima|sana|amina|laila|layla|hoda|mariam|maryam|mouna|noura|rana|reem|iman|amal|google/i;
+const MALE = /\bmale|majed|maged|naayf|hamed|shakir|hamdan|taim|fahed|bassel|moaz|tarik|tarek|rami|\bali\b|omar/i;
 function loadVoices(){
   if(!('speechSynthesis' in window)) return;
-  const vs = speechSynthesis.getVoices();
-  V.ar = vs.find(v=>/^ar[-_](SA|AE|JO)/i.test(v.lang) && /natural|online|majed|google/i.test(v.name)) || vs.find(v=>/^ar[-_](SA|AE|JO)/i.test(v.lang)) || vs.find(v=>/^ar/i.test(v.lang)) || null;
+  const vs = speechSynthesis.getVoices(), ar = vs.filter(v=>/^ar/i.test(v.lang));
+  const best = list => list.find(v=>/^ar[-_](SA|AE|JO)/i.test(v.lang) && /natural|online|majed|google/i.test(v.name)) || list.find(v=>/^ar[-_](SA|AE|JO)/i.test(v.lang)) || list[0] || null;
+  V.ar = best(ar);
+  V.girl = best(ar.filter(v=>FEMALE.test(v.name)));
+  V.boy = best(ar.filter(v=>MALE.test(v.name) && !FEMALE.test(v.name)));
+}
+const buddy = () => BUDDIES.find(b=>b.id===S.buddy) || BUDDIES[0];
+// How the buddy sounds on this device: which voice, and how high and fast.
+function voiceOf(b){
+  b = b || buddy();
+  if(b.kind==='adult') return {voice:V.ar, pitch:1, rate:.8};
+  if(b.kind==='girl') return V.girl ? {voice:V.girl, pitch:1.45, rate:.86} : {voice:V.ar, pitch:1.85, rate:.86};
+  return V.boy ? {voice:V.boy, pitch:1.7, rate:.88} : {voice:V.ar, pitch:1.3, rate:.88};
 }
 if('speechSynthesis' in window){ loadVoices(); speechSynthesis.addEventListener?.('voiceschanged', loadVoices); }
 async function ensureVoice(){ loadVoices(); for(let i=0;i<8 && !V.ar && 'speechSynthesis' in window;i++){ await wait(100); loadVoices(); } return !!V.ar; }
@@ -694,7 +795,8 @@ function say(text, o={}){
   return new Promise(res=>{
     if(!V.ar){ res(false); return; }
     const u = new SpeechSynthesisUtterance(text);
-    u.voice = V.ar; u.lang = V.ar.lang; u.pitch = o.pitch ?? 1.3; u.rate = o.rate ?? .82;
+    const v = o.voice || V.ar;
+    u.voice = v; u.lang = v.lang; u.pitch = o.pitch ?? 1.3; u.rate = o.rate ?? .82;
     let done=false; const fin=()=>{ if(!done){ done=true; res(true); } };
     u.onend = fin; u.onerror = fin; setTimeout(fin, 900 + [...text].length*260);
     speechSynthesis.speak(u);
@@ -707,10 +809,16 @@ if(window.claude && typeof window.claude.use==='function'){
   claude.use('sample').then(x=>{ CAP.sample=x; if(S.modal && S.modal.fn===studioSheet) openModal(studioSheet, S.modal.arg); }).catch(()=>{});
   claude.use('dictation').then(d=>{ if(d){ CAP.dict=d; wireDictation(d); } }).catch(()=>{});
 }
-function ttsWord(w){ return CAP.tts.speak(w, {language:'ar', rate:.8}); }
-function speakWord(w, o){
-  if(CAP.tts){ ttsWord(w).catch(e=>{ if(e && e.code==='not_granted') CAP.tts=null; }); return; }
-  if(!('speechSynthesis' in window)) return; speechSynthesis.cancel(); ensureVoice().then(ok=>{ if(ok) say(w, o||{pitch:1, rate:.75}); else toast(L('No Arabic voice on this device. Try Microsoft Edge, or a Mac or iPad.','لا يوجد صوت عربي على هذا الجهاز. جرّب Microsoft Edge أو جهاز Mac أو iPad.')); }); }
+// Speaks Arabic in the reading buddy's voice. Resolves once it has been said (or could not be).
+function speakAr(text, b){
+  b = b || buddy();
+  if(CAP.tts) return CAP.tts.speak(text, {language:'ar', rate:.85, voice:b.claude}).then(()=>true, e=>{ if(e && e.code==='not_granted') CAP.tts=null; return false; });
+  if(!('speechSynthesis' in window)) return Promise.resolve(false);
+  speechSynthesis.cancel();
+  return ensureVoice().then(ok=>{ if(ok) return say(text, voiceOf(b)); toast(L('No Arabic voice on this device. Try Microsoft Edge, or a Mac or iPad.','لا يوجد صوت عربي على هذا الجهاز. جرّب Microsoft Edge أو جهاز Mac أو iPad.')); return false; });
+}
+function speakWord(w){ speakAr(w); }
+function hushVoice(){ if('speechSynthesis' in window) speechSynthesis.cancel(); if(CAP.tts) try{ CAP.tts.stop(); }catch(e){} }
 
 /* ================= microphone ================= */
 // Where Talaqa runs outside the Claude viewer: the same file, hosted by GitHub Pages, and its download.
@@ -825,6 +933,7 @@ function renderStudent(){
 function screenHtml(){
   if(S.screen==='read') return readHtml();
   if(S.screen==='result') return resultHtml();
+  if(S.screen==='quiz') return quizHtml();
   return homeHtml();
 }
 function homeHtml(){
@@ -837,15 +946,25 @@ function homeHtml(){
       <h3 lang="ar">${esc(b.title)}</h3>
       <div class="meta">${L(`${tokens.length} words · about ${Math.max(1,Math.round(tokens.length/b.pace))} minute${Math.round(tokens.length/b.pace)>1?'s':''}`, `${tokens.length} كلمة · نحو ${Math.max(1,Math.round(tokens.length/b.pace))} دقيقة`)}</div>
       <button class="go" data-act="open">${I.play.replace('34','22').replace('34','22')} ${L('Read to Talaqa','اقرأ لـ«طلاقة»')}</button></div></div>
+    <div class="shelf-h"><h4>${L('My reading buddy','رفيقي في القراءة')}</h4><span>${L('Who reads to you and asks the questions','من يقرأ لك ويسألك الأسئلة')}</span></div>
+    <div class="buddies">${BUDDIES.map(b=>`<button class="bud" data-act="buddy" data-id="${b.id}" aria-pressed="${b.id===buddy().id}" style="color:${b.col}">${budAva(b)}<div style="color:var(--ink)"><b>${esc(L(b.en, stripDiacritics(b.ar)))}</b><span>${esc(L(b.roleEn,b.roleAr))}</span></div></button>`).join('')}</div>
     <div class="shelf-h"><h4>${L('My shelf','رفّي')}</h4><span>${L('Tap a book to switch','اضغط على كتاب لتغييره')}</span></div>
     <div class="shelf">${shelf}</div>`;
+}
+const budAva = (b, sm) => `<span class="bava${sm?' sm':''}" style="background:${b.col}" lang="ar" aria-hidden="true">${esc([...stripDiacritics(b.ar).replace('المعلمة ','')][0])}</span>`;
+async function pickBuddy(id){
+  S.buddy = id; store.set('talaqa_buddy', id); hushVoice();
+  document.querySelectorAll('.bud').forEach(e=>{ e.setAttribute('aria-pressed', e.dataset.id===id); e.classList.remove('talk'); });
+  const el = document.querySelector(`.bud[data-id="${id}"]`); el?.classList.add('talk');
+  await speakAr(buddy().hello);
+  el?.classList.remove('talk');
 }
 function readHtml(){
   const b=S.book, act = !!session;
   const label = act ? (session.mode==='live' ? L('Listening…','أستمع…') : L('Hala is reading…','هالة تقرأ…')) : L('Listen to Hala read','استمع إلى هالة تقرأ');
   const sub = act ? L('Tap to stop and score','اضغط للإيقاف والتقييم') : L('A demo reader, with a few typical slips','قارئة تجريبية، مع أخطاء شائعة');
   return `<div class="rtop"><button class="iconbtn back" data-act="home" aria-label="${L('Back','رجوع')}">${I.back}</button><span class="rtitle" lang="ar">${esc(b.title)}</span>
-      <div class="toggles"><button class="tg lf" data-act="listen" ${act?'disabled style="opacity:.4"':''}>${I.speaker} ${L('Listen first','استمع أولًا')}</button>
+      <div class="toggles"><button class="tg lf" data-act="listen" ${act?'disabled style="opacity:.4"':''}>${budAva(buddy(),1)} ${L(`Listen to ${buddy().en} first`,`استمع إلى ${stripDiacritics(buddy().ar)} أولًا`)}</button>
       <button class="tg" data-act="harakat" aria-pressed="${S.harakat}">${L('Harakat','الحركات')}<i></i></button>
       <button class="tg" data-act="sound" aria-pressed="${S.sound}">${L('Sound','الصوت')}<i></i></button></div></div>
     <div class="page" id="passage" lang="ar"></div>
@@ -916,11 +1035,12 @@ async function listenFirst(){
   const text = i => ph[i].map(k=>tokens[k].disp).join(' ');
   if(CAP.tts){
     const off = CAP.tts.onLine(({line, id})=>{ if(run===listenRun) mark(id!=null ? +id : line); });
-    try{ await CAP.tts.speak(ph.map((x,i)=>({text:text(i), id:String(i), language:'ar', rate:.85}))); }catch(e){ if(e && e.code==='not_granted') CAP.tts=null; }
+    try{ await CAP.tts.speak(ph.map((x,i)=>({text:text(i), id:String(i), language:'ar', rate:.85, voice:buddy().claude}))); }catch(e){ if(e && e.code==='not_granted') CAP.tts=null; }
     finally{ try{ off(); }catch(e){} }
   } else if('speechSynthesis' in window && await ensureVoice()){
     speechSynthesis.cancel();
-    for(let i=0;i<ph.length && run===listenRun;i++){ mark(i); await say(text(i), {pitch:1, rate:.8}); }
+    const vo = voiceOf();
+    for(let i=0;i<ph.length && run===listenRun;i++){ mark(i); await say(text(i), vo); }
   } else {
     toast(L('No Arabic voice on this device. Try Microsoft Edge, or a Mac or iPad.','لا يوجد صوت عربي على هذا الجهاز. جرّب Microsoft Edge أو جهاز Mac أو iPad.'));
   }
@@ -971,6 +1091,8 @@ function stopSession(silent){
 }
 
 /* ----- demo reader ----- */
+// Hala is a child too: a raised voice, a touch higher than Salma's so the two don't sound the same.
+const HALA_VOICE = () => V.girl ? {voice:V.girl, pitch:1.55, rate:.82} : {voice:V.ar, pitch:1.9, rate:.82};
 function buildSimScript(p){
   const evts=[]; let t=0.6; const base=60/p.pace; const used=new Set();
   const r=mulberry32(p.level*97+7);
@@ -1001,7 +1123,7 @@ async function runSim(){
     // If Claude's voice stops early (Stop pressed in the viewer, a limit), Hala finishes silently.
     let shown = -1, spoken = false;
     const off = tts.onLine(({line, id})=>{ const k = id!=null ? +id : line; if(session===my && k>=0 && k<evts.length){ shown=k; show(k); } });
-    try{ await tts.speak(evts.map((e,k)=>({text:e.s, id:String(k), language:'ar', rate:.85}))); spoken = true; }
+    try{ await tts.speak(evts.map((e,k)=>({text:e.s, id:String(k), language:'ar', rate:.85, voice:'glassy'}))); spoken = true; }
     catch(e){ if(e && e.code==='not_granted') CAP.tts=null; }
     finally{ try{ off(); }catch(e){} }
     if(session!==my) return;
@@ -1011,7 +1133,7 @@ async function runSim(){
     for(let k=0;k<evts.length;k++){
       if(session!==my) return;
       show(k);
-      await say(evts[k].s);
+      await say(evts[k].s, HALA_VOICE());
       if(session!==my) return;
       const gap = k+1<evts.length ? Math.min(950, Math.max(40, (evts[k+1].t - evts[k].t - 0.6)*420)) : 0;
       await wait(gap);
@@ -1139,6 +1261,7 @@ function resultHtml(){
         <div><b>${prev!=null ? (wpm-prev>=0?'+':'')+(wpm-prev) : '–'}</b><span>${L('words a minute vs last week','كلمة في الدقيقة مقارنة بالأسبوع الماضي')}</span></div></div>
     </div>
     <div class="polish">
+      ${quizInvite(R)}
       <h4>${cards ? L('Sounds to polish','أصوات لنُتقنها') : L('A perfect read!','قراءة مثالية!')}</h4>
       <p>${cards ? L('Tap to hear each one. The green one is how the story says it.','اضغط لتسمع كل واحدة. الخضراء هي كما في القصة.') : L('Not a single slip. Ready for the next book.','ولا خطأ واحد. أنتِ جاهزة للكتاب التالي.')}</p>
       ${cards}
@@ -1147,6 +1270,88 @@ function resultHtml(){
     </div>
   </div>`;
 }
+/* ----- comprehension quiz: did she understand what she read? ----- */
+function quizInvite(R){
+  const qs = R.book.quiz; if(!qs || !qs.length) return '';
+  const Q = R.quiz, b = buddy(), nm = L(b.en, stripDiacritics(b.ar));
+  if(Q && Q.done){ const n = quizScore(Q);
+    return `<div class="qinvite done"><span class="qi">${I.check}</span><div><b>${L(`You understood the story: ${n} of ${qs.length}`,`فهمتِ القصة: ${n} من ${qs.length}`)}</b><span>${L('Right on the first try. Your teacher can see it.','إجابات صحيحة من المحاولة الأولى، وتراها معلّمتك.')}</span></div>
+      <button class="go sm ghost" data-act="quiz">${L('Try again','حاولي مجددًا')}</button></div>`; }
+  return `<div class="qinvite"><span class="qi" lang="ar">؟</span><div><b>${L('Did you understand the story?','هل فهمتِ القصة؟')}</b><span>${L(`${nm} has ${qs.length} questions for you.`,`لدى ${nm} ${qs.length} أسئلة لكِ.`)}</span></div>
+    <button class="go sm" data-act="quiz">${L('Answer','أجيبي')} ${ARW()}</button></div>`;
+}
+const quizScore = Q => Q.picks.filter(p=>p.first===true).length;
+const hk = t => S.harakat ? t : stripDiacritics(t);
+const AB = ['أ','ب','ج','د'];
+function startQuiz(){
+  const R = S.result; if(!R || !R.book.quiz || !R.book.quiz.length) return;
+  R.quiz = {i:0, picks:R.book.quiz.map(()=>({tried:[], first:null, solved:false})), done:false};
+  setScreen('quiz'); askQuestion();
+}
+function askQuestion(){ const R=S.result, q=R&&R.quiz&&!R.quiz.done&&R.book.quiz[R.quiz.i]; if(q && S.sound) speakAr(q.q); }
+// The sentence of the story the answer comes from, with the proving words highlighted.
+function evSentence(book, ev){
+  const sents = book.text.match(/[^.!?؟»]+[.!?؟»]+|[^.!?؟»]+$/g) || [book.text];
+  return (sents.find(x=>x.includes(ev)) || ev).trim();
+}
+function evidence(book, ev){
+  const s = evSentence(book, ev), i = s.indexOf(ev);
+  return i<0 ? esc(hk(s)) : esc(hk(s.slice(0,i))) + `<mark>${esc(hk(ev))}</mark>` + esc(hk(s.slice(i+ev.length)));
+}
+function quizHtml(){
+  const R=S.result; if(!R || !R.quiz) return resultHtml();
+  const Q=R.quiz, qs=R.book.quiz, b=buddy();
+  const dots = qs.map((_,k)=>`<i class="${Q.picks[k].solved ? (Q.picks[k].first?'ok':'no') : k===Q.i&&!Q.done ? 'on' : ''}"></i>`).join('');
+  const top = `<div class="rtop"><button class="iconbtn back" data-act="quizBack" aria-label="${L('Back','رجوع')}">${I.back}</button><span class="rtitle" lang="ar">${esc(R.book.title)}</span><div class="qdots" aria-hidden="true">${dots}</div></div>`;
+  if(Q.done){
+    const n = quizScore(Q), all = n===qs.length;
+    return `${top}<div class="quiz"><div class="qcard qsum">
+      <div class="stars">${qs.map((_,k)=>`<span>${I.bigstar.replace('<svg','<svg class="'+(Q.picks[k].first?'on':'')+'"')}</span>`).join('')}</div>
+      <div class="big">${n}/${qs.length}</div>
+      <h3 style="margin:4px 0 0;font-size:24px;font-weight:600">${all ? L('You understood every part!','فهمتِ كل شيء!') : n ? L('Good thinking! Every answer is in the story.','تفكير جميل! كل إجابة موجودة في القصة.') : L("Let's read it once more, then try again.",'لنقرأ القصة مرة أخرى، ثم نحاول من جديد.')}</h3>
+      <ul>${qs.map((q,k)=>`<li><i style="background:${Q.picks[k].first?'var(--mint)':'var(--warn)'}">${Q.picks[k].first?'✓':'↻'}</i><span>${esc(hk(q.q))}</span></li>`).join('')}</ul>
+      <div class="resbtns"><button class="go" data-act="quizBack">${L('Back to my results','العودة إلى نتيجتي')}</button>
+        <button class="go ghost" data-act="toTeacher">${L("Teacher's view",'واجهة المعلّم')} ${ARW()}</button></div></div></div>`;
+  }
+  const q = qs[Q.i], P = Q.picks[Q.i];
+  const opts = q.o.map((o,k)=>{ const cls = k===q.a && P.solved ? 'right' : P.tried.includes(k) ? `wrong dim${k===P.tried[P.tried.length-1]?' now':''}` : P.solved ? 'dim' : '';
+    return `<div class="opt ${cls}"><button class="pick" data-act="qpick" data-o="${k}" ${P.solved||P.tried.includes(k)?'disabled':''}><span class="ab">${AB[k]}</span><span lang="ar">${esc(hk(o))}</span></button>
+      <button class="sbtn" data-act="sayw" data-w="${esc(o)}" aria-label="${L('Hear this answer','استمع إلى هذه الإجابة')}">${I.speaker}</button></div>`; }).join('');
+  const last = P.tried[P.tried.length-1];
+  const fb = P.solved
+    ? `<div class="qfb ${P.first?'ok':'no'}"><b>${P.first ? L('Yes! That\'s right.','نعم! إجابة صحيحة.') : L('Here it is in the story.','ها هي في القصة.')}</b>
+        ${q.ev ? `<span class="lbl">${L('The story says:','تقول القصة:')}</span>
+        <div class="ev"><button class="sbtn" data-act="qev" aria-label="${L('Hear the sentence','استمع إلى الجملة')}">${I.speaker}</button><span lang="ar">${evidence(R.book, q.ev)}</span></div>` : ''}</div>
+       <div class="qfoot"><button class="go" data-act="qnext">${Q.i+1<qs.length ? L('Next question','السؤال التالي') : L('See how I did','شاهدي نتيجتك')} ${ARW()}</button></div>`
+    : last!=null ? `<div class="qfb no"><b>${L('Not quite. Look again: the answer is in the story.','ليس تمامًا. انظري مرة أخرى: الإجابة في القصة.')}</b>
+        ${q.t==='think' ? `<span class="lbl">${L('Think about how the story ends.','فكّري في نهاية القصة.')}</span>` : ''}</div>` : '';
+  return `${top}<div class="quiz"><div class="qcard">
+    <div class="qhead">${budAva(b,1)}<span>${L(`${b.en} asks`,`${stripDiacritics(b.ar)} ${b.kind==='boy'?'يسأل':'تسأل'}`)}</span>
+      <span class="qtag ${q.t==='think'?'think':''}">${q.t==='think' ? L('Think about it','فكّري') : L('Find it in the story','ابحثي في القصة')}</span>
+      <span style="margin-inline-start:auto">${L(`Question ${Q.i+1} of ${qs.length}`,`السؤال ${Q.i+1} من ${qs.length}`)}</span></div>
+    <div class="qq" lang="ar"><button class="sbtn" data-act="qsay" aria-label="${L('Hear the question','استمع إلى السؤال')}">${I.speaker}</button><span>${esc(hk(q.q))}</span></div>
+    ${LANG==='en' && q.en ? `<p class="qen">${esc(q.en)}</p>` : ''}
+    <div class="opts">${opts}</div>${fb}</div></div>`;
+}
+function quizPick(k){
+  const R=S.result, Q=R&&R.quiz; if(!Q || Q.done) return;
+  const q=R.book.quiz[Q.i], P=Q.picks[Q.i]; if(P.solved || P.tried.includes(k)) return;
+  P.tried.push(k);
+  if(k===q.a){ P.solved=true; if(P.first===null) P.first=true; }
+  else { if(P.first===null) P.first=false; if(P.tried.length>=2) P.solved=true; }   // two tries, then the story shows the answer
+  const sc=$('scr').scrollTop; setScreen('quiz'); $('scr').scrollTop=sc;
+  if(!S.sound) return;
+  if(k===q.a) speakAr(PRAISE[Q.i % PRAISE.length]);
+  else if(P.solved) speakAr(q.o[q.a]);
+  else speakAr(RETRY);
+}
+function quizNext(){
+  const R=S.result, Q=R&&R.quiz; if(!Q) return;
+  if(Q.i+1 < R.book.quiz.length){ Q.i++; setScreen('quiz'); askQuestion(); return; }
+  Q.done = true; setScreen('quiz');
+  if(S.sound) speakAr(quizScore(Q)===R.book.quiz.length ? 'رَائِعٌ! فَهِمْتِ الْقِصَّةَ كُلَّهَا.' : 'أَحْسَنْتِ! كُلُّ إِجَابَةٍ مَوْجُودَةٌ فِي الْقِصَّةِ.');
+}
+
 function celebrate(){
   const arc=$('ringarc'), num=$('wpmNum'); if(!arc) return;
   const target = Math.round(S.result.r.wcpm);
@@ -1238,8 +1443,9 @@ function parentMsg(s, R){
   const homeEn={dialect:'When reading together, gently model the Fusha sound (ذَهَبَ, not "dahab").', emphatic:'Play "heavy or light?": say تِين / طِين and ask which one is heavy.', dots:'Point to the dots under and over each letter as you read.', longvowel:'Stretch the long vowels together.', ending:'Read the last sound of each word slowly together.', guess:'Ask your child to sound out the whole word first.', omission:'Let your child run a finger under each word.', other:'Re-read the story together tonight.'};
   const homeAr={dialect:'أثناء القراءة، انطقوا الحرف بالفصحى أمام طفلكم (ذَهَبَ وليس "دهب").', emphatic:'العبوا لعبة "ثقيل أم خفيف؟": تِين / طِين.', dots:'أشيروا إلى النقاط فوق الحروف وتحتها أثناء القراءة.', longvowel:'مدّوا حروف المدّ معًا عند القراءة.', ending:'اقرؤوا آخر كل كلمة ببطء معًا.', guess:'اطلبوا من طفلكم تهجئة الكلمة كاملة قبل نطقها.', omission:'دعوا طفلكم يمرّر إصبعه تحت كل كلمة.', other:'أعيدوا قراءة القصة معًا الليلة.'};
   const t = stripDiacritics(R.book.title);
-  const en = `Hello! Today ${s.en} read "${t}" (Level ${R.book.level}) aloud: ${r.correct} of ${r.reached} words correct, at ${Math.round(r.wcpm)} words a minute.\n${cls==='good'?'Great progress: moving up a level!':cls==='crit'?'We will practise at an easier level for a little while.':'We are practising at this level this week.'}${f?`\nThis week's focus: ${CATS[f[0]].label.toLowerCase()}.\nAt home (5 minutes): ${homeEn[f[0]]}`:''}`;
-  const ar = `مرحبًا! نتيجة قراءة ${s.ar} اليوم لقصة «${t}» (المستوى ${R.book.level}) بصوت عالٍ: ${r.correct} من ${r.reached} كلمة صحيحة، بسرعة ${Math.round(r.wcpm)} كلمة في الدقيقة.\n${cls==='good'?'تقدّم رائع: الانتقال إلى المستوى التالي!':cls==='crit'?'سنتدرّب في مستوى أسهل لفترة قصيرة.':'نتدرّب في هذا المستوى هذا الأسبوع.'}${f?`\nتركيز هذا الأسبوع: ${CATS[f[0]].ar}.\nفي البيت (٥ دقائق): ${homeAr[f[0]]}`:''}`;
+  const Q = R.quiz && R.quiz.done ? {n:quizScore(R.quiz), of:R.book.quiz.length} : null;
+  const en = `Hello! Today ${s.en} read "${t}" (Level ${R.book.level}) aloud: ${r.correct} of ${r.reached} words correct, at ${Math.round(r.wcpm)} words a minute.${Q?` Afterwards ${s.en} answered ${Q.n} of ${Q.of} questions about the story on the first try.`:''}\n${cls==='good'?'Great progress: moving up a level!':cls==='crit'?'We will practise at an easier level for a little while.':'We are practising at this level this week.'}${f?`\nThis week's focus: ${CATS[f[0]].label.toLowerCase()}.\nAt home (5 minutes): ${homeEn[f[0]]}`:''}`;
+  const ar = `مرحبًا! نتيجة قراءة ${s.ar} اليوم لقصة «${t}» (المستوى ${R.book.level}) بصوت عالٍ: ${r.correct} من ${r.reached} كلمة صحيحة، بسرعة ${Math.round(r.wcpm)} كلمة في الدقيقة.${Q?` ثم أجابت عن ${Q.n} من ${Q.of} أسئلة عن القصة من المحاولة الأولى.`:''}\n${cls==='good'?'تقدّم رائع: الانتقال إلى المستوى التالي!':cls==='crit'?'سنتدرّب في مستوى أسهل لفترة قصيرة.':'نتدرّب في هذا المستوى هذا الأسبوع.'}${f?`\nتركيز هذا الأسبوع: ${CATS[f[0]].ar}.\nفي البيت (٥ دقائق): ${homeAr[f[0]]}`:''}`;
   return {en, ar};
 }
 function kidOutcomeOf(R){ const b=band(R.r.acc*100), meets=R.r.wcpm>=R.book.bench; return b==='independent'&&meets?'good':b==='frustration'?'crit':'warn'; }
@@ -1264,6 +1470,7 @@ function renderDrawer(){
     readSec = `<div class="dsec"><h3>${L('Slips this term','الأخطاء هذا الفصل')}</h3><div class="erbars">${es.map(([k,v])=>`<div class="erow"><span>${catLabel(k)}</span><span class="pc">${Math.round(v/tot*100)}%</span><div class="tr"><div class="fl" style="width:${v/es[0][1]*100}%"></div></div></div>`).join('')}</div>
       <p class="sub" style="margin:12px 0 0">${L("In this demo only Hala's read is recorded live. Each reader's recordings would appear here.",'في هذا العرض تُسجَّل قراءة هالة فقط مباشرةً. ستظهر هنا تسجيلات كل قارئ.')}</p></div>`;
   }
+  if(R && R.book.quiz) readSec += compSec(R);
   const pm = R ? parentMsg(s,R) : null;
   $('drawer').innerHTML = `<div class="dh">${face(s)}<div><h2>${esc(sName(s))}</h2><p>${L(`Level ${s.level}`,`المستوى ${s.level}`)} · <span class="st ${st.k}"><i>${st.icon}</i>${st.label}</span></p></div><button class="iconbtn" data-act="closeDrawer" aria-label="${L('Close','إغلاق')}">${I.close}</button></div>
     <div class="dsec"><h3>${L('Next step','الخطوة التالية')}</h3><div class="decide"><p><b>${mv.txt}.</b> ${mv.why}</p>
@@ -1275,6 +1482,20 @@ function renderDrawer(){
       <div style="margin-top:10px"><button class="btn sm" data-act="copyMsg">${L('Copy message','نسخ الرسالة')}</button></div></div>`:''}
     <div style="height:20px"></div>`;
   $('drawer').classList.add('on'); $('drawerBg').classList.add('on');
+}
+
+// Understanding: the quiz after the read, question by question.
+function compSec(R){
+  const Q=R.quiz, qs=R.book.quiz;
+  if(!Q || !Q.done) return `<div class="dsec"><h3>${L('Understanding','الفهم')}</h3><p class="sub" style="margin:0">${L(`Not answered yet. After reading, ${R.book.quiz.length} questions check that she understood the story.`,`لم تُجب بعد. بعد القراءة، تتحقق ${R.book.quiz.length} أسئلة من فهمها للقصة.`)}</p></div>`;
+  const n=quizScore(Q), think=qs.map((q,k)=>q.t==='think'&&!Q.picks[k].first).some(Boolean), acc=R.r.acc*100;
+  const flag = acc>=93 && n/qs.length<.67 ? L('She reads the words well but missed the meaning. Ask her to retell the story in her own words.','تقرأ الكلمات جيدًا لكنها لم تفهم المعنى. اطلب منها أن تعيد سرد القصة بكلماتها.')
+    : think ? L('Facts written in the story are secure. Questions she has to work out are the next step: ask "why?" and "how do you know?".','تجد المعلومات المكتوبة في القصة بثقة. الخطوة التالية أسئلة الاستنتاج: اسألها «لماذا؟» و«كيف عرفتِ؟».')
+    : n===qs.length ? L('Understood everything on the first try.','فهمت كل شيء من المحاولة الأولى.') : L('Found the answers after a second look in the story.','وجدت الإجابات بعد نظرة ثانية في القصة.');
+  return `<div class="dsec"><h3>${L('Understanding','الفهم')} · ${L(`${n} of ${qs.length} on the first try`,`${n} من ${qs.length} من المحاولة الأولى`)}</h3>
+    <p class="sub" style="margin:0 0 6px">${flag}</p>
+    ${qs.map((q,k)=>{ const P=Q.picks[k], ok=P.first; const wrong=P.tried.filter(x=>x!==q.a);
+      return `<div class="qrow"><i style="background:${ok?'var(--mint)':'var(--warn)'}">${ok?'✓':'↻'}</i><span class="qt"><span lang="ar">${esc(hk(q.q))}</span>${wrong.length?`<small dir="${LANG==='ar'?'rtl':'ltr'}" style="display:block;color:var(--rose);font:13px/1.5 var(--ui)">${L('First chose','اختارت أولًا')}: <bdi lang="ar">${esc(hk(q.o[wrong[0]]))}</bdi></small>`:''}</span><span class="qtag ${q.t==='think'?'think':''}" style="font-size:12px">${q.t==='think'?L('Inference','استنتاج'):L('Literal','حرفي')}</span></div>`; }).join('')}</div>`;
 }
 
 /* ----- modals ----- */
@@ -1317,7 +1538,7 @@ function studioSheet(cat){
      <p class="meta" style="margin:8px 0 0">${L(`Level ${g.level} · ${words} words · focus ${f.en} · bridge from ${d.en}`,`المستوى ${g.level} · ${words} كلمة · التركيز ${f.ar} · الجسر من ${d.ar}`)}</p>
      <h4>${L('Home word → story word','كلمة البيت ← كلمة القصة')}</h4>
      <table class="gloss"><tbody>${g.glossary.map(x=>`<tr><td class="ar" lang="ar">${esc(x.dialect)}</td><td>${ARW()}</td><td class="ar" lang="ar">${esc(x.msa)}</td><td dir="ltr" style="color:var(--ink-2)">${esc(x.en)}</td></tr>`).join('')}</tbody></table>
-     <h4>${L('Questions','أسئلة')}</h4><ol class="qs" lang="ar">${g.questions.map(q=>`<li>${esc(q)}</li>`).join('')}</ol>
+     <h4>${L('Did they understand? Questions after reading','هل فهموا؟ أسئلة بعد القراءة')}</h4><ol class="qs" lang="ar">${(g.quiz||[]).map(q=>`<li>${esc(q.q)} <span style="color:var(--mint);font-size:.9em">${esc(q.o[q.a])} ✓</span></li>`).join('')}</ol>
    </div><div>
      <label>${L('Reading level','مستوى القراءة')}<select id="gLevel">${Array.from({length:23},(_,i)=>`<option value="${i+1}" ${i+1===g.level?'selected':''}>${L('Level','المستوى')} ${i+1}</option>`).join('')}</select></label>
      <label>${L('Topic','الموضوع')}<input id="gTopic" value="${esc(L('A day at the beach','يوم على الشاطئ'))}"></label>
@@ -1336,19 +1557,24 @@ function genPrompt(level, topic, focusIdx, dialectIdx){
 - Topic: ${topic}
 - Decoding focus: ${FOCUS[focusIdx].en}. Use several words with these sounds, including at least two natural minimal-pair contrasts where possible.
 - Dialect bridge: list 4 words a child who speaks ${DIALECTS[dialectIdx].en} Arabic at home would say for ideas in the passage, each with its MSA equivalent (vowelled, as it appears in the passage) and an English gloss.
-- Add 3 short comprehension questions in vowelled MSA.`;
+- Add 3 multiple-choice comprehension questions in vowelled MSA. Each has 3 short choices, the index (0–2) of the right one, and the exact words from the passage that prove the answer, copied character for character. Two questions ask for facts written in the passage (type "find"); one asks the reader to work something out (type "think"). Vary which choice is right.`;
 }
 const GEN_RULES = 'You write leveled Arabic reading passages for children in Arab-world schools. You write Modern Standard Arabic with complete, grammatically correct tashkeel (including case endings) on every word. Content is warm, culturally relevant to the Arab world, and free of anything unsuitable for children.';
+// Keep only well-formed questions from the model: two to four choices, one of them right. Proof words not found in the passage are dropped.
+function cleanQuiz(qz, passage){
+  return (Array.isArray(qz)?qz:[]).filter(x=>x && typeof x.q==='string' && Array.isArray(x.o) && x.o.length>=2 && x.o.length<=4 && Number.isInteger(x.a) && x.a>=0 && x.a<x.o.length)
+    .slice(0,4).map(x=>({t:x.t==='think'?'think':'find', q:String(x.q), en:String(x.en||''), o:x.o.map(String), a:x.a, ev:typeof x.ev==='string' && passage.includes(x.ev) ? x.ev : ''}));
+}
 async function generateInViewer(cat){
   const btn=$('btnGen'); btn.disabled=true; btn.innerHTML=`<span class="spin"></span> ${L('Writing… about a minute','جارٍ الكتابة… نحو دقيقة')}`;
   const level=+$('gLevel').value, topic=$('gTopic').value, focusIdx=+$('gFocus').value, dialectIdx=+$('gDialect').value;
   try{
     const g = await CAP.sample.json(GEN_RULES + '\n\n' + genPrompt(level, topic, focusIdx, dialectIdx) +
-      '\n\nReply with only one JSON object: {"title": string, "passage": string, "glossary": [{"dialect": string, "msa": string, "en": string}], "questions": [string]}', {modelTier:'default'});
+      '\n\nReply with only one JSON object: {"title": string, "passage": string, "glossary": [{"dialect": string, "msa": string, "en": string}], "quiz": [{"t": "find" | "think", "q": string, "en": string (the question in English), "o": [string, string, string], "a": number, "ev": string}]}', {modelTier:'default'});
     if(!g || typeof g.title!=='string' || typeof g.passage!=='string' || !g.passage.trim()) throw {code:'invalid_json', message:'unexpected reply: '+JSON.stringify(g).slice(0,200)};
     S.gen = {title:g.title, passage:g.passage, level, focusIdx, dialectIdx, cover:'beach',
       glossary:(Array.isArray(g.glossary)?g.glossary:[]).filter(x=>x&&typeof x==='object').slice(0,6).map(x=>({dialect:String(x.dialect||''), msa:String(x.msa||''), en:String(x.en||'')})),
-      questions:(Array.isArray(g.questions)?g.questions:[]).slice(0,5).map(String)};
+      quiz:cleanQuiz(g.quiz, g.passage)};
     S.genLive=true; S.genMsg=null;
   }catch(e){
     const c = e && e.code;
@@ -1373,11 +1599,13 @@ async function generate(){
   try{
     const { default: Anthropic } = await import('https://esm.sh/@anthropic-ai/sdk');
     const client = new Anthropic({ apiKey:key, dangerouslyAllowBrowser:true });
-    const schema = { type:'object', additionalProperties:false, required:['title','passage','glossary','questions'],
+    const schema = { type:'object', additionalProperties:false, required:['title','passage','glossary','quiz'],
       properties:{ title:{type:'string', description:'Short title in fully vowelled MSA'},
         passage:{type:'string', description:'The passage in Modern Standard Arabic with full tashkeel on every word'},
         glossary:{type:'array', items:{type:'object', additionalProperties:false, required:['dialect','msa','en'], properties:{dialect:{type:'string'}, msa:{type:'string'}, en:{type:'string'}}}},
-        questions:{type:'array', items:{type:'string'}} }};
+        quiz:{type:'array', items:{type:'object', additionalProperties:false, required:['t','q','en','o','a','ev'], properties:{
+          t:{type:'string', enum:['find','think']}, q:{type:'string'}, en:{type:'string', description:'The question in English'},
+          o:{type:'array', items:{type:'string'}}, a:{type:'integer', description:'Index of the right choice'}, ev:{type:'string', description:'The words of the passage that prove the answer, copied exactly'}}}} }};
     const resp = await client.beta.messages.create({
       model:'claude-opus-5-5', max_tokens:16000,
       betas:['server-side-fallback-2026-07-01'], fallbacks:'default',
@@ -1389,11 +1617,11 @@ async function generate(){
 - Topic: ${topic}
 - Decoding focus: ${FOCUS[focusIdx].en}. Use several words with these sounds, including at least two natural minimal-pair contrasts where possible.
 - Dialect bridge: list 4 words a child who speaks ${DIALECTS[dialectIdx].en} Arabic at home would say for ideas in the passage, each with its MSA equivalent (vowelled, as it appears in the passage) and an English gloss.
-- Add 3 short comprehension questions in vowelled MSA.`}]
+- Add 3 multiple-choice comprehension questions in vowelled MSA. Each has 3 short choices, the index (0–2) of the right one, and the exact words from the passage that prove the answer, copied character for character. Two questions ask for facts written in the passage (type "find"); one asks the reader to work something out (type "think"). Vary which choice is right.`}]
     });
     if(resp.stop_reason==='refusal') throw new Error('The model declined this request.');
     const g = JSON.parse(resp.content.find(b=>b.type==='text').text);
-    S.gen = {...g, level, focusIdx, dialectIdx, cover:'beach'}; S.genLive=true; S.genMsg=null;
+    S.gen = {...g, quiz:cleanQuiz(g.quiz, g.passage), level, focusIdx, dialectIdx, cover:'beach'}; S.genLive=true; S.genMsg=null;
   }catch(e){
     S.gen = SAMPLE_GEN; S.genLive=false; S.genMsg = L(`Live writing failed (${e.message||e}). Showing the example.`,`تعذّرت الكتابة المباشرة (${e.message||e}). يُعرض المثال.`);
   }
@@ -1406,6 +1634,7 @@ function notesSheet(){
    <h4>${L('Honest limits','حدود بصراحة')}</h4><ul>
     <li>${L("Live reading uses the browser's speech recogniser (Chrome or Edge, online). It is tuned for adults and may quietly 'correct' dialect sounds. Production needs a speech model trained on children reading Arabic.",'تستخدم القراءة المباشرة مُعرِّف الكلام في المتصفح (Chrome أو Edge مع الإنترنت). وهو مضبوط على البالغين وقد «يصحّح» أصوات اللهجة دون إشعار. النسخة الإنتاجية تحتاج إلى نموذج مدرّب على أطفال يقرؤون العربية.')}</li>
     <li>${L("Inside Claude, Hala and \"Listen first\" use Claude's voice, and \"Read it myself\" uses Claude's dictation. Opened on its own, the page uses the device's Arabic voice and the browser's speech recogniser.",'داخل Claude، تستخدم هالة و«استمع أولًا» صوت Claude، ويستخدم «سأقرأ بنفسي» إملاء Claude. وعند فتح الصفحة وحدها تُستخدم الأصوات العربية في الجهاز ومُعرِّف الكلام في المتصفح.')}</li>
+    <li>${L("Reading buddies Salma and Omar are made from the device's adult Arabic voice with the pitch raised, so they sound younger but not like real children. Inside Claude they use Claude's voices. A production version would use a voice made for children, recorded or licensed with consent.",'رفيقا القراءة سلمى وعمر مصنوعان من صوت عربي لبالغ في الجهاز مع رفع طبقته، فيبدوان أصغر سنًّا لكنهما ليسا صوتَي طفلين حقيقيين. وداخل Claude يستخدمان أصوات Claude. النسخة الإنتاجية تحتاج إلى صوت مصمَّم للأطفال، يُسجَّل أو يُرخَّص بموافقة.')}</li>
     <li>${L('Classrooms are noisy. The pilot uses headsets and a quiet reading corner, with reading at home as a second option.','الصفوف صاخبة، لذا تستخدم التجربة سماعات رأس وركن قراءة هادئًا، مع القراءة في البيت خيارًا ثانيًا.')}</li>
     <li>${L("Children's voices are sensitive data: recordings only with parents' consent, stored in the region, deletable at any time.",'أصوات الأطفال بيانات حساسة: لا تسجيل إلا بموافقة الأهل، ويُحفظ داخل المنطقة، ويمكن حذفه في أي وقت.')}</li>
     <li>${L('Teachers can overrule any mark. Each correction is evidence for improving the model.','يمكن للمعلّم إلغاء أي علامة، وكل تصحيح دليل يُحسّن النموذج.')}</li>
@@ -1453,7 +1682,7 @@ const ACT = {
   toTeacher:()=>{ if(session) stopSession(true); showView('teacher'); if(students[HALA].read){ S.drawer=HALA; renderDrawer(); } },
   pick:a=>{ loadBook(PASSAGES[+a.dataset.i]); setScreen('home'); },
   open:()=>{ S.notice=null; setScreen('read'); },
-  home:()=>{ if(session) stopSession(true); setScreen('home'); },
+  home:()=>{ if(session) stopSession(true); stopListen(); hushVoice(); setScreen('home'); },
   sim:()=>runSim(),
   listen:()=>listenFirst(),
   stop:()=>{ if(session && session.dict) finishDictation(); else stopSession(false); },
@@ -1462,6 +1691,13 @@ const ACT = {
   sound:a=>{ S.sound=!S.sound; a.setAttribute('aria-pressed',S.sound); if(!S.sound){ if('speechSynthesis' in window) speechSynthesis.cancel(); if(CAP.tts) try{ CAP.tts.stop(); }catch(e){} } },
   word:(a,e)=>{ if(session) return; const t=tokens[+a.dataset.k]; if(!t) return; a.classList.remove('said'); void a.offsetWidth; a.classList.add('said'); speakWord(t.disp.replace(PUNCT,'')); },
   sayw:a=>speakWord(a.dataset.w),
+  buddy:a=>pickBuddy(a.dataset.id),
+  quiz:()=>startQuiz(),
+  quizBack:()=>{ hushVoice(); setScreen('result'); },
+  qpick:a=>quizPick(+a.dataset.o),
+  qnext:()=>quizNext(),
+  qsay:()=>{ const R=S.result; if(R&&R.quiz) speakAr(R.book.quiz[R.quiz.i].q); },
+  qev:()=>{ const R=S.result; if(R&&R.quiz){ const q=R.book.quiz[R.quiz.i]; if(q.ev) speakAr(evSentence(R.book, q.ev).replace(/[«»"]/g,'')); } },
   openStu:a=>{ S.drawer=+a.dataset.id; renderDrawer(); },
   closeDrawer:()=>{ S.drawer=null; renderDrawer(); },
   approve:a=>{ S.approved[+a.dataset.id]=true; renderDrawer(); renderTeacher(); toast(L('Level change approved','تمت الموافقة على تغيير المستوى')); },
@@ -1470,7 +1706,7 @@ const ACT = {
     const n=Object.values(R.over).filter(Boolean).length, cor=R.r.correct+n; s.acc=Math.round(cor/R.r.reached*100); s.now=Math.round(cor/(R.seconds/60)); s.hist[s.hist.length-1]=s.now;
     const sc=$('drawer').scrollTop; renderTeacher(); renderDrawer(); $('drawer').scrollTop=sc; },
   assign:a=>{ S.assigned[a.dataset.cat]=true; closeModal(); renderTeacher(); toast(L("Sent to an Arabic editor to check the harakat. It reaches the group once approved.",'أُرسلت إلى محرّر لغة عربية لمراجعة الحركات، وتصل إلى المجموعة بعد اعتمادها.')); },
-  useGen:()=>{ const g=S.gen; const p={id:'G'+Date.now(), cover:g.cover||'beach', level:g.level, band:'Practice story', bandAr:'قصة تدريب', title:g.title, bench:Math.round(20+g.level*5), pace:45, text:g.passage, sim:{}};
+  useGen:()=>{ const g=S.gen; const p={id:'G'+Date.now(), cover:g.cover||'beach', level:g.level, band:'Practice story', bandAr:'قصة تدريب', title:g.title, bench:Math.round(20+g.level*5), pace:45, text:g.passage, sim:{}, quiz:g.quiz};
                PASSAGES.push(p); closeModal(); S.drawer=null; renderDrawer(); loadBook(p); S.screen='read'; showView('student'); },
   generate:()=>generate(),
   pack:()=>openModal(packSheet), notes:()=>openModal(notesSheet), closeModal:()=>closeModal(), print:()=>window.print(),

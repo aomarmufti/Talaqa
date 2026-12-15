@@ -56,11 +56,17 @@ Check the volume before the meeting.
    - Afterwards, **Listen first** plays a model reading, phrase by phrase.
    - The result is 48 words a minute, 90% accuracy, +6 on last week, with stars and confetti.
    - *Sounds to polish* lets her tap ذَهَب and دَهَب to hear the difference.
+   - **Did you understand the story?** opens 3 multiple-choice questions, read aloud by her reading buddy.
+     Each is either *Find it in the story* or *Think about it*. After an answer, the sentence that proves it
+     lights up. A wrong pick gets a second try, then the story shows the answer. Only first tries count.
+   - On the home screen, **My reading buddy** picks who reads to her: classmates Salma or Omar, or Ms Huda.
    - Her self-correction and repetition aren't counted as errors.
 3. **Teacher** (1.5 min). Press **Teacher's view**: Hala's drawer opens on her latest read.
    - Each slip comes with its reason, followed by the next step (**Approve**) and the message home.
    - Press **Not a mistake** on a slip. Her accuracy goes up, and the teacher stays in charge.
      That's the answer to "what if the AI is wrong?".
+   - **Understanding** shows each question, whether she got it first time, and what she chose first.
+     A "reads well but missed the meaning" note appears when accuracy is high and understanding is low.
    - Close the drawer to show **Tomorrow's plan**: readers grouped by the sound they're missing.
    - Then the class table and the error mix.
 4. **One more thing**. In a group, press **Write a practice story**: a vowelled story aimed at
@@ -78,6 +84,8 @@ Production would call the model from a server.
 ## Honest limits
 - The browser speech recogniser is tuned for adults and may "auto-correct" dialect
   pronunciations. Production needs a speech model fine-tuned on children reading Arabic.
+- The classmate voices are the device's adult Arabic voice with the pitch raised. They sound younger,
+  not like real children. Production needs a children's voice, recorded or licensed with consent.
 - Speech-to-text doesn't check short vowels or case endings. That needs phoneme-level scoring.
 - Benchmarks are provisional, and all class data is simulated. Stories and artwork are original.
 - Classroom noise: the pilot plan uses headsets and a quiet corner, with reading at home as a second option.
