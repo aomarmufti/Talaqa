@@ -8,9 +8,10 @@ import {
 import { ApiError, studentApi, type ShelfBook, type StudentHome } from "../lib/api.ts";
 import { cover, I, PAIRS, SYM } from "../lib/content.ts";
 import { ARW, getLang, L } from "../lib/i18n.ts";
+import { cloudSupported, listenCloud, prefetchPass } from "../lib/cloud.ts";
 import { earsReady, earsSupported, listenOnDevice, loadEars, preloadEars, primeAudio, type EarsListener } from "../lib/ears.ts";
 import { halaClip, playHala, preloadHala, type HalaClip } from "../lib/hala.ts";
-import { ensureVoice, frameBlocksMic, listen, micMessage, micProblem, noVoiceMsg, say, speakWord, stopSpeaking, type Listener, type MicProblem } from "../lib/speech.ts";
+import { canSpeakNow, ensureVoice, frameBlocksMic, listen, micMessage, micProblem, noVoiceMsg, say, speakWord, stopSpeaking, unlockSpeech, type Listener, type MicProblem } from "../lib/speech.ts";
 import { $, bidi, esc, reduced, toast, wait } from "../lib/util.ts";
 import { DEMO_BOOKS, DEMO_KID, type DemoBook } from "./demo-data.ts";
 import { buildSimScript, passageSegments, simSegments } from "./sim.ts";
@@ -37,6 +38,8 @@ interface Session {
   rec: Listener | EarsListener | null;
   /** Misreads seen in the previous read of the phrase still being spoken (see liveStates). */
   memo: Set<string>;
+  /** The reader's voice is on the line right now (cloud listener only). */
+  voice?: boolean;
   ending?: boolean;
   closing?: boolean;
 }
@@ -101,6 +104,12 @@ export function stopAll(): void {
 /** Starts the scripted demo read straight away (the landing page's "Watch Hala read"). */
 export function autoplayDemo(): void {
   if (!R || R.mode !== "demo") return;
+  // A freshly opened page may not speak until it is tapped: then Hala waits for the play button.
+  if (R.sound && !canSpeakNow()) {
+    R.notice = L("Tap ▶ to hear Hala read.", "اضغط ▶ لتسمع هالة تقرأ.");
+    setScreen("read");
+    return;
+  }
   setScreen("read");
   setTimeout(() => runSim(), 500);
 }
@@ -192,6 +201,17 @@ function renderWords(states: WordState[] | null): void {
   R.lastStates = states;
   const el = $("passage");
   if (el) el.innerHTML = wordsHtml(R.tokens, states, R.harakat, true);
+  showVoice();
+}
+
+/** While the reader's voice is heard, light the word after the last one heard: the word being read now. */
+function showVoice(): void {
+  const ws = document.querySelectorAll("#passage .w");
+  ws.forEach((e) => e.classList.remove("next"));
+  if (!session?.voice) return;
+  let last = -1;
+  ws.forEach((e, k) => { if (e.classList.contains("cur")) last = k; });
+  ws[last + 1]?.classList.add("next");
 }
 
 function loadBook(p: ShelfBook): void {
@@ -423,19 +443,52 @@ async function runSim(): Promise<void> {
 }
 
 /* ---------------- live microphone ---------------- */
-// Talaqa listens with its own on-device model (lib/ears.ts). If that can't load or keeps failing,
-// it falls back to the browser's recogniser.
+// Talaqa listens through the cloud (lib/cloud.ts, ElevenLabs realtime speech-to-text): words come
+// back as fast as they are spoken. Where that isn't set up or fails, it uses its own on-device model
+// (lib/ears.ts), and if that can't run either, the browser's recogniser.
 let earsWaiting = false;
 
 function runLive(): void {
   if (!R || earsWaiting) return;
   if (frameBlocksMic()) return showMicProblem("frame");
-  if (earsSupported()) {
-    primeAudio(); // inside the tap, for Safari
-    void runEars();
-    return;
-  }
+  if (cloudSupported() || earsSupported()) primeAudio(); // inside the tap, for Safari
+  if (cloudSupported()) return void runCloud();
+  if (earsSupported()) return void runEars();
   runBrowserLive();
+}
+
+/** Gets ready for the next read: a pass for the cloud listener, or the on-device model where there's none. */
+function prepareListener(): void {
+  if (!R) return;
+  if (!cloudSupported()) return preloadEars();
+  void prefetchPass(R.mode === "student").then(() => { if (!cloudSupported()) preloadEars(); });
+}
+
+async function runCloud(): Promise<void> {
+  if (!R) return;
+  R.notice = null;
+  startSession("live");
+  const my = session!;
+  const asStudent = R.mode === "student";
+  const rec = await listenCloud(
+    asStudent,
+    (committed, interim) => onHeard(my, committed, interim),
+    (p) => { if (session === my) { stopSession(true); setScreen("read"); showMicProblem(p); } },
+    (why) => {
+      // Not set up on this backend, or the service failed: carry on with the on-device listener.
+      if (session !== my) return;
+      stopSession(true);
+      setScreen("read");
+      if (why === "unavailable") toast(L("The fast listener isn't reachable right now, so Talaqa's on-device listener is used.", "المستمع السريع غير متاح الآن، لذلك يُستخدم مستمع «طلاقة» على الجهاز."));
+      if (earsSupported()) void runEars();
+      else runBrowserLive();
+    },
+    (speaking) => { if (session === my) { my.voice = speaking; showVoice(); } },
+  );
+  if (session !== my) { rec.stop(); return; }
+  my.rec = rec;
+  my.t0 = performance.now(); // the clock starts once the microphone is open
+  void prefetchPass(asStudent); // the next read's pass
 }
 
 function onHeard(my: Session, committed: string, interim: string): void {
@@ -619,15 +672,16 @@ function celebrate(): void {
 /* ---------------- actions ---------------- */
 export const readerActions: Record<string, (a: HTMLElement) => void> = {
   pick: (a) => { if (!R) return; loadBook(R.shelf[Number(a.dataset.i)]); setScreen("home"); },
-  open: () => { if (!R) return; R.notice = null; setScreen("read"); preloadEars(); },
+  open: () => { if (!R) return; R.notice = null; setScreen("read"); prepareListener(); },
   home: () => { stopSession(true); stopListen(); setScreen("home"); },
   sim: () => {
     if (!R) return;
+    if (R.sound) unlockSpeech(); // in the tap itself, before anything waits
     if (!(R.book as DemoBook).sim) loadBook(DEMO_BOOKS[1]);
     void runSim();
   },
-  again: () => { if (!R) return; R.result = null; setScreen("read"); preloadEars(); },
-  listen: () => void listenFirst(),
+  again: () => { if (!R) return; R.result = null; setScreen("read"); prepareListener(); },
+  listen: () => { if (!listening) unlockSpeech(); void listenFirst(); },
   stop: () => void finishLive(),
   mic: () => runLive(),
   harakat: (a) => {

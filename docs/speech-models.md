@@ -6,6 +6,14 @@ Talaqa needs to hear a child read Arabic aloud and mark each word green or red w
 The browser's built-in recogniser was too slow and too inaccurate for that. In Safari on a Mac it caught 9 words in 55 seconds.
 So we compared open models that can run on the device itself, inside the web page.
 
+**Update, later the same day:** on the device, Moonshine was still too slow for a live demo. In a browser on a fast
+server it took 0.4 s for a 1.5-second phrase and 1.1–1.9 s for a 7-second one, re-read as the child speaks, so the
+newest word lagged 1–2 s behind the voice, more on a laptop or iPad. Four CPU threads didn't help (the decoder works one
+token at a time), and forcing the decoder to keep the words already heard only halved the cost. So Talaqa now listens
+through ElevenLabs' realtime speech-to-text first (see "How Talaqa listens"), and keeps Moonshine as the private,
+offline fallback. ElevenLabs' accuracy on Talaqa's story hasn't been measured yet: that needs an API key in the test
+environment, and the same benchmark as below.
+
 ## What we tested
 
 Every model ran the way Talaqa would run it, through Transformers.js with quantised ONNX weights on one CPU core.
@@ -52,6 +60,18 @@ everyday words into Quranic-sounding ones: it heard منطقياً and wrote ل�
 
 ## How Talaqa listens
 
+**First choice: the cloud** (`src/lib/cloud.ts`). The microphone is streamed, 100 ms at a time, to ElevenLabs'
+realtime speech-to-text (Scribe v2 Realtime, Arabic: its fastest model, about 150 ms by ElevenLabs' figures; Scribe
+v3 Live is tuned for accuracy and publishes no latency). It sends back the phrase in progress as it is spoken, and
+locks a phrase in after half a second of quiet. While a voice is heard, the browser underlines the next word straight
+away, so the page reacts before any words come back. The browser gets a single-use pass from the `listen` Edge Function for each read;
+the ElevenLabs key never leaves the server. Each caller has an hourly number of passes (60 for a teacher, 30 for a
+child, 10 for a demo visitor, and 300 demo reads a day in all), and each session closes after 5 minutes.
+If the backend has no ElevenLabs key, Talaqa goes straight to the on-device listener. If the service fails during a
+read, it says so and switches for the next five minutes.
+
+**Fallback: on the device** (`src/lib/ears.ts`), with Moonshine tiny Arabic:
+
 1. The microphone is cut into phrases wherever the reader pauses for about half a second.
 2. While a phrase is being read, it is re-read about four times a second, so words light up while the child speaks.
    A misread turns red only once two reads in a row agree on it, and a skipped word is marked only when the phrase ends.
@@ -59,7 +79,7 @@ everyday words into Quranic-sounding ones: it heard منطقياً and wrote ل�
 4. Everything runs in a background thread on the device, and no audio leaves it. If the model can't load or keeps
    failing, Talaqa falls back to the browser's own recogniser.
 
-The code is in `src/lib/ears.ts`. The connected-speech rules below are in the shared scoring module, so the
+Both listeners share the microphone code in `src/lib/mic.ts`. The connected-speech rules below are in the shared scoring module, so the
 server's saved score agrees with what the child saw. The original single-file prototype (`legacy/prototype.html`)
 has the same listener.
 
