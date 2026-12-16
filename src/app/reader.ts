@@ -22,6 +22,7 @@ import { DEMO_BOOKS, DEMO_KID, type DemoBook } from "./demo-data.ts";
 import { buildSimScript, passageSegments, practiceSegments, simSegments, type SimEvent } from "./sim.ts";
 import { fmtTime, keepMarks, liveStates, wordsHtml, type WordState } from "./words.ts";
 import { closeModal, openModal } from "./ui.ts";
+import { micErrorDetail } from "../lib/mic.ts";
 
 type Screen = "home" | "read" | "result" | "quiz";
 type SaveState = "demo" | "saving" | "sent" | "failed";
@@ -559,7 +560,15 @@ async function runCloud(): Promise<void> {
   const rec = await listenCloud(
     asStudent,
     (committed, interim) => onHeard(my, committed, interim),
-    (p) => { if (session === my) { stopSession(true); setScreen("read"); showMicProblem(p); } },
+    (p) => {
+      if (session !== my) return;
+      stopSession(true);
+      setScreen("read");
+      // The microphone failed in a way the browser didn't explain: its own recogniser opens the
+      // microphone differently and often still works, so try that before giving up.
+      if (p === "error" && !micProblem()) return runBrowserLive();
+      showMicProblem(p);
+    },
     (why) => {
       // Not set up on this backend, or the service failed: carry on with the on-device listener.
       if (session !== my) return;
@@ -666,6 +675,7 @@ function showMicProblem(p: MicProblem): void {
     <ol><li>${L("Use Chrome or Edge on a laptop or Android tablet, or Safari on a Mac or iPad.", "استخدم Chrome أو Edge على حاسوب أو جهاز Android، أو Safari على Mac أو iPad.")}</li>
     <li>${L("Allow the microphone when the browser asks.", "اسمح باستخدام الميكروفون عندما يطلب المتصفح ذلك.")}</li>
     <li>${L("A headset with a microphone works best in a busy classroom.", "سماعة رأس بميكروفون هي الأفضل في صف مزدحم.")}</li></ol>
+    ${p === "error" && micErrorDetail() ? `<p class="meta" dir="ltr">${esc(micErrorDetail())}</p>` : ""}
     ${R?.mode === "demo" ? `<p class="meta">${L('Until then, "Listen to Hala read" shows the whole experience.', "حتى ذلك الحين، يعرض زر «استمع إلى هالة تقرأ» التجربة كاملة.")}</p>` : ""}`);
 }
 

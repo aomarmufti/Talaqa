@@ -26,6 +26,10 @@ async function getMic(): Promise<MediaStream> {
   }
 }
 
+let lastError = "";
+/** The browser's own words for the last time the microphone wouldn't open, for the "didn't respond" message. */
+export const micErrorDetail = (): string => lastError;
+
 /** Says why the microphone wouldn't open, as precisely as the browser lets us. */
 export function micFailure(e: { name?: string; message?: string } | undefined): MicProblem {
   const name = e?.name ?? "", msg = (e?.message ?? "").toLowerCase();
@@ -51,6 +55,7 @@ export async function openMic(onPcm: (x: Float32Array) => void, onProblem: (p: M
   } catch (e) {
     const err = e as { name?: string; message?: string };
     console.warn("[talaqa] microphone:", err?.name, err?.message);
+    lastError = [err?.name, err?.message].filter(Boolean).join(": ") || String(e);
     onProblem(micFailure(err));
     return null;
   }
