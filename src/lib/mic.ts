@@ -1,5 +1,6 @@
 // The microphone at 16 kHz mono, for both of Talaqa's listeners (the cloud one and the on-device one).
 import type { MicProblem } from "./speech.ts";
+import { takeStream } from "./take.ts";
 
 type AudioCtor = typeof AudioContext;
 export const audioCtor = (): AudioCtor | undefined =>
@@ -59,6 +60,7 @@ export async function openMic(onPcm: (x: Float32Array) => void, onProblem: (p: M
     onProblem(micFailure(err));
     return null;
   }
+  takeStream(stream); // the child's own recording, if a live read asked for one (take.ts)
   const s = (navigator as unknown as { audioSession?: { type: string } }).audioSession;
   if (s) try { s.type = "play-and-record"; } catch { /* older Safari */ }
   const ctx = primeAudio();

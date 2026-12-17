@@ -177,3 +177,37 @@ do $$ declare ok boolean := false; begin
 end $$;
 reset role;
 \echo 'Comprehension checks passed.'
+
+-- Recordings: off until the teacher switches them on; only the `student` function writes them.
+do $$ begin
+  assert (select not recordings_on and recording_days = 30 from public.classes limit 1), 'recordings are off by default';
+  assert (select not public from storage.buckets where id = 'recordings'), 'the recordings bucket is private';
+end $$;
+set role authenticated;
+set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+update public.classes set recordings_on = true, recording_days = 7;
+do $$ declare ok boolean := false; begin
+  assert (select recordings_on from public.classes) and (select recording_days from public.classes) = 7, 'the teacher switches them on';
+  begin update public.classes set recording_days = 365; exception when check_violation then ok := true; end;
+  assert ok, 'only 7, 30 or 90 days';
+  ok := false;
+  begin update public.reads set recording_path = 'x/y/z.webm'; exception when insufficient_privilege then ok := true; end;
+  assert ok, 'teachers cannot attach a recording to a read';
+end $$;
+set request.jwt.claim.sub = '22222222-2222-2222-2222-222222222222';
+do $$ declare n int; begin
+  update public.classes set recordings_on = false;
+  get diagnostics n = row_count;
+  assert n = 0, 'another teacher cannot change the setting';
+end $$;
+reset role;
+update public.reads set recording_path = 'c/s/r.webm', recording_until = now() + interval '7 days'
+where id = (select id from public.reads limit 1);
+set role authenticated;
+set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+delete from public.reads where recording_path is not null;
+reset role;
+do $$ begin
+  assert (select count(*) from public.recording_trash where path = 'c/s/r.webm') = 1, 'a deleted read leaves its file for the sweep';
+end $$;
+\echo 'Recording checks passed.'

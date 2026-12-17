@@ -14,7 +14,7 @@ export interface StudentRow {
   level: number;
   class_id: string;
   archived: boolean;
-  classes: { name: string; benchmark_wcpm: number };
+  classes: { name: string; benchmark_wcpm: number; recordings_on: boolean; recording_days: number };
 }
 
 export async function sessionStudent(req: Request, db: SupabaseClient): Promise<StudentRow> {
@@ -22,7 +22,7 @@ export async function sessionStudent(req: Request, db: SupabaseClient): Promise<
   if (!token) throw new HttpError(401, "no_session");
   const { data } = await db
     .from("student_sessions")
-    .select("expires_at, students(id, name, name_ar, level, class_id, archived, classes(name, benchmark_wcpm))")
+    .select("expires_at, students(id, name, name_ar, level, class_id, archived, classes(name, benchmark_wcpm, recordings_on, recording_days))")
     .eq("token_hash", await sha256(token))
     .maybeSingle();
   const s = data?.students as unknown as StudentRow | null;

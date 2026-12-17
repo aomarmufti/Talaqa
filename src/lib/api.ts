@@ -33,7 +33,13 @@ export interface Passage {
   quiz: QuizQuestion[];
   created_at: string;
 }
-export interface ClassRow { id: string; name: string; join_code: string; benchmark_wcpm: number; created_at: string }
+export interface ClassRow {
+  id: string; name: string; join_code: string; benchmark_wcpm: number; created_at: string;
+  /** Children may send a recording of a read to the teacher. Off until the teacher switches it on. */
+  recordings_on: boolean;
+  /** Days a recording is kept: 7, 30 or 90. */
+  recording_days: number;
+}
 export interface StudentRow { id: string; class_id: string; name: string; name_ar: string; pin: string; level: number; dialect: string; archived: boolean; created_at: string }
 export interface ReadRow {
   id: string;
@@ -59,6 +65,10 @@ export interface ReadRow {
   answered_at: string | null;
   quiz_total: number;
   quiz_right: number | null;
+  /** Set while the child's recording of this read is kept (only the `student` function can read the file). */
+  recording_path: string | null;
+  recording_seconds: number | null;
+  recording_until: string | null;
   created_at: string;
 }
 export interface AssignmentRow { id: string; passage_id: string; student_id: string; assigned_at: string; completed_at: string | null }
@@ -132,7 +142,7 @@ export async function myClasses(): Promise<ClassRow[]> {
 export async function createClass(name: string): Promise<ClassRow> {
   return must(await db().from("classes").insert({ name }).select("*").single());
 }
-export async function updateClass(id: string, patch: Partial<Pick<ClassRow, "name" | "benchmark_wcpm">>): Promise<void> {
+export async function updateClass(id: string, patch: Partial<Pick<ClassRow, "name" | "benchmark_wcpm" | "recordings_on" | "recording_days">>): Promise<void> {
   must(await db().from("classes").update(patch).eq("id", id).select("id"));
 }
 export async function deleteClass(id: string): Promise<void> {
@@ -217,7 +227,7 @@ export const studentToken = {
 export interface RosterKid { id: string; name: string; name_ar: string }
 export interface StudentHome {
   student: { id: string; name: string; name_ar: string; level: number };
-  class: { name: string };
+  class: { name: string; recordings_on?: boolean; recording_days?: number };
   shelf: ShelfBook[];
   stats: { reads: number; stars: number; streak: number; last_wcpm: number | null };
 }
@@ -236,7 +246,23 @@ export const studentApi = {
   answers: (read_id: string, answers: Tried[]) =>
     callFunction<{ right: number; total: number; already: boolean }>("student", { action: "answers", read_id, answers }, { "x-student-token": studentToken.get() ?? "" }),
   logout: () => callFunction<{ ok: boolean }>("student", { action: "logout" }, { "x-student-token": studentToken.get() ?? "" }),
+  /** Sends a recording of a read to the teacher: a one-time upload link, the upload, then a check. */
+  async sendRecording(read_id: string, audio: Blob, ext: string, seconds: number): Promise<{ until: string }> {
+    const head = { "x-student-token": studentToken.get() ?? "" };
+    const link = await callFunction<{ path: string; token: string }>("student", { action: "record_start", read_id, ext }, head);
+    const up = await db().storage.from("recordings").uploadToSignedUrl(link.path, link.token, audio, { contentType: audio.type || `audio/${ext}` });
+    if (up.error) throw new ApiError(0, "upload_failed", up.error.message);
+    return callFunction<{ until: string }>("student", { action: "record_done", read_id, ext, seconds }, head);
+  },
 };
+
+/* ---------------- recordings, for the teacher ---------------- */
+export async function recordingUrl(read_id: string): Promise<{ url: string; until: string }> {
+  return callFunction("student", { action: "record_url", read_id }, await teacherHeaders());
+}
+export async function deleteRecording(read_id: string): Promise<void> {
+  await callFunction("student", { action: "record_delete", read_id }, await teacherHeaders());
+}
 
 /* ---------------- cloud listener ---------------- */
 /** A single-use pass for the cloud listener. A child reads on their own session; the demo on the teacher's, or none. */
