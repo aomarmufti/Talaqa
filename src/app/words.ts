@@ -62,10 +62,11 @@ export function liveStates(tokens: Token[], ops: Op[], tentHi = Infinity, memo?:
 }
 
 /**
- * Words a second listener heard right (see CloudOptions.booster in cloud.ts) turn green, if the first
- * listener hasn't marked them yet: whichever hears a word first shows it. The first listener still
- * decides every red mark and the score. Only words near where the first listener is (up to `ahead`
- * words past its furthest mark) count, and the word being read moves to the furthest one heard.
+ * Words a second listener heard right (see CloudOptions.booster in cloud.ts) turn green: whichever
+ * hears a word first shows it, and a word the first listener marked wrong or skipped, but the second
+ * heard right, was read right. Only the first listener marks words red. Only words near where the first
+ * listener is (up to `ahead` words past its furthest mark) count, and the word being read moves to the
+ * furthest one heard.
  */
 export function boostStates(states: WordState[], ops: Op[], ahead = 4): WordState[] {
   const st = states.map((s) => ({ ...s }));
@@ -74,7 +75,7 @@ export function boostStates(states: WordState[], ops: Op[], ahead = 4): WordStat
   let far = -1;
   for (const o of ops) {
     if (o.type !== "ok" || o.k > reach + ahead) continue;
-    if (!/\b(ok|bad|omit)\b/.test(st[o.k].cls)) st[o.k] = { cls: ("done ok " + st[o.k].cls).trim() };
+    if (!/\bok\b/.test(st[o.k].cls)) st[o.k] = { cls: ("done ok " + st[o.k].cls.replace(/\b(done|bad|omit)\b/g, "")).replace(/\s+/g, " ").trim() };
     far = Math.max(far, o.k);
   }
   if (far > cur) {
@@ -82,6 +83,19 @@ export function boostStates(states: WordState[], ops: Op[], ahead = 4): WordStat
     st[far] = { ...st[far], cls: (st[far].cls + " cur").trim() };
   }
   return st;
+}
+
+/**
+ * A word once shown green stays green: either listener heard it read right, and the other listener
+ * marking it wrong later is the listener mishearing (see scoreOps in scoring.ts, which counts it right
+ * too). `heard` collects those words across the read and is updated in place.
+ */
+export function keepGreen(heard: Set<number>, next: WordState[]): WordState[] {
+  return next.map((s, k) => {
+    if (/\bok\b/.test(s.cls)) { heard.add(k); return s; }
+    if (!heard.has(k)) return s;
+    return { cls: ("done ok " + s.cls.replace(/\b(done|bad|omit)\b/g, "")).replace(/\s+/g, " ").trim() };
+  });
 }
 
 /**

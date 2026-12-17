@@ -207,3 +207,38 @@ describe("a story read right, however the listener spells it", () => {
     ]) expect(slip(ref, said), `${ref} read as ${said}`).toBe(1);
   });
 });
+
+describe("words shown green during the read", () => {
+  const STORY = "ذَهَبَ سَالِمٌ مَعَ جَدِّهِ إِلَى السُّوقِ صَبَاحَ يَوْمِ الْجُمُعَةِ. رَأَى سَالِمٌ الْخُضَارَ وَالْفَوَاكِهَ بِأَلْوَانٍ جَمِيلَةٍ. اشْتَرَى جَدُّهُ طَمَاطِمَ حَمْرَاءَ وَبُرْتُقَالًا وَخُبْزًا سَاخِنًا.";
+  // What the first listener heard in a recorded read, where every word was read right.
+  const HEARD = "ذهب سالم مع الجدية إلى السوق صباح يوم الجمعة واسألي من الخضارة والفواكه في ألوان جميلة اشتراك جدة طماطم حمراء والبرتقال وأخذ تسخين";
+
+  it("count as right, though the first listener heard them wrong", () => {
+    const alone = scoreRead(STORY, HEARD, 30);
+    expect(alone.errors.map((e) => e.ref)).toEqual(["رَأَى", "سَالِمٌ", "بِأَلْوَانٍ", "اشْتَرَى", "وَخُبْزًا", "سَاخِنًا"]);
+    // The second listener heard words 9, 10, 13, 15, 20 and 21 right, and the page showed them green.
+    const both = scoreRead(STORY, HEARD, 30, [9, 10, 13, 15, 20, 21]);
+    expect(both.errors).toEqual([]);
+    expect(both.correct).toBe(both.reached);
+    const one = scoreRead(STORY, HEARD, 30, [9, 10]);
+    expect(one.errors.map((e) => e.ref)).toEqual(["بِأَلْوَانٍ", "اشْتَرَى", "وَخُبْزًا", "سَاخِنًا"]);
+  });
+
+  it("never add words the reader did not reach", () => {
+    const r = scoreRead(STORY, "ذهب سالم مع جده", 5, [20, 21]);
+    expect(r.reached).toBe(4);
+    expect(r.correct).toBe(4);
+  });
+});
+
+describe("a short vowel heard long", () => {
+  it("inside a word, as when a child reads slowly, is the word read right", () => {
+    expect(scoreRead("مَعَ جَدِّهِ", "مع الجدية", 3).errors).toEqual([]);
+    expect(scoreRead("مَعَ جَدِّهِ", "مع جديه", 3).errors).toEqual([]);
+    expect(scoreRead("ذَهَبَ سَالِمٌ", "ذهب ساليم", 3).errors).toEqual([]);
+  });
+
+  it("is still a slip where the vowel is a different one", () => {
+    expect(scoreRead("مَعَ جَدِّهِ", "مع جداه", 3).errors.map((e) => e.ref)).toEqual(["جَدِّهِ"]);
+  });
+});

@@ -87,6 +87,8 @@ async function submit(db: SupabaseClient, s: StudentRow, body: Record<string, un
   const passageId = str(body.passage_id, 64);
   const transcript = str(body.transcript, 20000);
   const seconds = Math.min(1800, Math.max(1, Number(body.seconds) || 0));
+  // The words the page showed green during the read (heard right by either listener): they count as right.
+  const green = Array.isArray(body.green) ? body.green.filter((k): k is number => Number.isInteger(k) && k >= 0 && k < 5000).slice(0, 5000) : [];
   const { data: p, error } = await db
     .from("passages")
     .select("id, title, body, level, benchmark_wcpm, class_id, status, quiz")
@@ -94,7 +96,7 @@ async function submit(db: SupabaseClient, s: StudentRow, body: Record<string, un
     .maybeSingle();
   if (error) throw error;
   if (!p || p.status !== "approved" || (p.class_id && p.class_id !== s.class_id)) throw new HttpError(404, "no_passage");
-  const r = scoreRead(p.body, transcript, seconds);
+  const r = scoreRead(p.body, transcript, seconds, green);
   if (!r.reached) throw new HttpError(422, "no_match", "No speech matched the passage");
 
   const { data: prev } = await db

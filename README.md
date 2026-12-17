@@ -46,8 +46,8 @@ tools/            voice-lines.mjs writes the recording script from the app's own
    Each read opens **two** sessions on the same microphone, the second started just
    after the first. ElevenLabs sends its running guess about once a second, so with two sessions a
    word read right turns green sooner (in replays of recorded reads, a median of about 0.35 s after
-   it is said, against 0.5 s with one). The second session only turns words green; the first decides
-   every red mark and the score. A read uses two passes, so the hourly numbers allow half as many
+   it is said, against 0.5 s with one). Only the first session marks words red, but a word either
+   session heard right is green, and stays green (see step 2). A read uses two passes, so the hourly numbers allow half as many
    reads, and each read costs twice as much listening time.
    Where that isn't set up or fails, an open Arabic speech model (Moonshine tiny Arabic, about 31 MB)
    listens **on the device** instead (`src/lib/ears.ts`). It is slower, but no audio leaves the device.
@@ -56,11 +56,14 @@ tools/            voice-lines.mjs writes the recording script from the app's own
 2. The browser scores the transcript live, so the words light up as the child reads. A word read right
    turns green as soon as it is heard. A word turns red only once the listener has settled on it, or
    has heard it the same way twice and the child has read on past it right: the newest words are often
-   misheard for a moment. The scorer accepts the ways a recogniser spells a word read right (the
-   tanween as ن, a final vowel written long, hamza spellings, a word heard in two pieces or two words
+   misheard for a moment. A word once shown green stays green and counts as right, even if a listener
+   later hears it differently: two listeners on one microphone seldom mishear the same word, and in a
+   recorded read the first heard رَأَى سَالِمٌ as "واسألي من" after the second had heard it right. The
+   scorer accepts the ways a recogniser spells a word read right (the
+   tanween as ن, a vowel written long, as when a child reads slowly (جديه for جَدِّهِ), hamza spellings, a word heard in two pieces or two words
    run together) and ignores its sound tags and stray English, so only real slips are marked.
-3. When the child finishes, the transcript goes to the `student` function. That function scores it
-   again with the same module (`supabase/functions/_shared/scoring.ts`), and the server's result
+3. When the child finishes, the transcript and the list of words shown green go to the `student`
+   function. That function scores it again with the same module (`supabase/functions/_shared/scoring.ts`), and the server's result
    is what gets saved. Children can't write to the database directly.
 4. Teachers can mark any slip as "Not a mistake". A database trigger recomputes accuracy and words
    a minute. Teachers can change only those marks, never the transcript or the timing.
