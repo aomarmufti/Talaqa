@@ -5,7 +5,7 @@
 import { ApiError, configured, listenPass } from "./api.ts";
 import type { EarsListener } from "./ears.ts";
 import { mend } from "./mend.ts";
-import { audioCtor, openMic } from "./mic.ts";
+import { audioCtor, openMic, type Mic } from "./mic.ts";
 import type { MicProblem } from "./speech.ts";
 
 const WS = "wss://api.elevenlabs.io/v1/speech-to-text/realtime";
@@ -43,7 +43,9 @@ export type CloudFailure = "not_configured" | "unavailable";
 
 let off = false; // this backend has no cloud listener
 let restUntil = 0; // after a failure, use the on-device listener for a few minutes
-let pass: { token: string; at: number; student: boolean } | null = null;
+// Passes fetched ahead: one for each of a read's two lines (see listenCloud's booster).
+const WANT = 2;
+let passes: { token: string; at: number; student: boolean }[] = [];
 let passing: Promise<void> | null = null;
 let fresh: ReturnType<typeof setTimeout> | undefined, refreshes = 0;
 
@@ -53,27 +55,29 @@ export function cloudSupported(): boolean {
 
 const notConfigured = (e: unknown) => e instanceof ApiError && (e.code === "listen_not_configured" || e.code === "not_configured" || e.status === 404);
 
-/** Fetches the next read's pass while the child looks at the page, so listening starts at once. */
+/** Fetches the next read's passes while the child looks at the page, so listening starts at once. */
 export function prefetchPass(asStudent: boolean): Promise<void> {
   if (passing) return passing;
-  if (!cloudSupported() || (pass && pass.student === asStudent && Date.now() - pass.at < PASS_TTL)) return Promise.resolve();
-  return passing = listenPass(asStudent)
-    .then((r) => {
-      pass = { token: r.token, at: Date.now(), student: asStudent };
-      // Keep a pass ready while the page stays open (a demo set up well before it is shown), for an hour.
+  passes = passes.filter((p) => p.student === asStudent && Date.now() - p.at < PASS_TTL);
+  if (!cloudSupported() || passes.length >= WANT) return Promise.resolve();
+  const more = Array.from({ length: WANT - passes.length }, () => listenPass(asStudent)
+    .then((r) => { passes.push({ token: r.token, at: Date.now(), student: asStudent }); })
+    .catch((e) => { if (notConfigured(e)) off = true; }));
+  return passing = Promise.all(more)
+    .then(() => {
+      // Keep passes ready while the page stays open (a demo set up well before it is shown), for an hour.
       clearTimeout(fresh);
-      if (refreshes++ < 6) fresh = setTimeout(() => { if (pass && document.visibilityState !== "hidden") void prefetchPass(asStudent); }, PASS_TTL + 1000);
+      if (passes.length && refreshes++ < 6) fresh = setTimeout(() => { if (passes.length && document.visibilityState !== "hidden") void prefetchPass(asStudent); }, PASS_TTL + 1000);
     })
-    .catch((e) => { if (notConfigured(e)) off = true; })
     .finally(() => { passing = null; });
 }
 
 async function takePass(asStudent: boolean): Promise<string> {
   if (passing) await passing;
-  const p = pass;
-  pass = null;
   refreshes = 0;
-  if (p && p.student === asStudent && Date.now() - p.at < PASS_TTL) return p.token;
+  passes = passes.filter((p) => p.student === asStudent && Date.now() - p.at < PASS_TTL);
+  const p = passes.shift();
+  if (p) return p.token;
   try {
     return (await listenPass(asStudent)).token;
   } catch (e) {
@@ -103,6 +107,22 @@ const stampsOff = () => { try { return Date.now() - Number(localStorage.getItem(
 export interface CloudListener extends EarsListener {
   /** Every word locked in so far, in order, with when it was said where the service said so (else NaN). */
   words(): TimedWord[];
+  /** Hears the same microphone: for a second line (see `booster`). */
+  tap(onPcm: (x: Float32Array) => void): Mic;
+}
+
+export interface CloudOptions {
+  /**
+   * A second line on the same read, only to show words sooner. ElevenLabs sends a phrase's words about
+   * once a second, so a word waits up to a second to show. A second line, started a moment later and
+   * left to close its own phrases, sends its words between the first line's: measured, a word shows
+   * about 0.4 s after it is said in place of 0.55 s, and 0.8 s at worst in place of 1.05 s. It never
+   * forces a phrase closed, sends only what is heard once it is open, and its failing changes nothing
+   * else: no rest from the cloud, no other listener.
+   */
+  booster?: boolean;
+  /** Where its audio comes from: the first line's microphone (CloudListener.tap). */
+  source?: (onPcm: (x: Float32Array) => void) => Mic;
 }
 
 /**
@@ -115,7 +135,10 @@ export async function listenCloud(
   onProblem: (p: MicProblem) => void,
   onFail: (why: CloudFailure) => void,
   onVoice?: (speaking: boolean) => void,
+  opts: CloudOptions = {},
 ): Promise<CloudListener> {
+  const taps = new Set<(x: Float32Array) => void>();
+  const backlog = opts.booster ? 0 : BACKLOG;
   const commits: string[] = [];
   const timed: TimedWord[] = [];
   let interim = "", live = true, failed = false, started = false;
@@ -145,7 +168,7 @@ export async function listenCloud(
     if (now !== voiced) { voiced = now; if (live) onVoice?.(now); }
     phraseMs += x.length / 16;
     const gap = phraseMs > LATE_MS ? LATE_GAP_MS : GAP_MS;
-    if (!closeNext && ((phraseMs > PHRASE_MS && quietMs >= gap) || phraseMs > LONGEST_MS)) closeNext = true;
+    if (!opts.booster && !closeNext && ((phraseMs > PHRASE_MS && quietMs >= gap) || phraseMs > LONGEST_MS)) closeNext = true;
   };
 
   /** A phrase locked in: its words, timed if the service sent their times. */
@@ -175,8 +198,8 @@ export async function listenCloud(
     failed = true;
     live = false;
     clearInterval(pump);
-    if (why === "unavailable") restUntil = Date.now() + (account ? 30 : 5) * 60_000;
-    console.warn("[talaqa] cloud listener stopped:", why, account ? "(account)" : "");
+    if (why === "unavailable" && !opts.booster) restUntil = Date.now() + (account ? 30 : 5) * 60_000;
+    console.warn(`[talaqa] cloud ${opts.booster ? "booster" : "listener"} stopped:`, why, account ? "(account)" : "");
     mic?.release();
     try { ws?.close(); } catch { /* closed */ }
     done?.();
@@ -201,13 +224,14 @@ export async function listenCloud(
   const send = (pcm: Int16Array, commit = false) => {
     if (open() && !queue.length) return put(pcm, commit);
     queue.push({ pcm, commit });
-    if (!started && queue.length > BACKLOG) dropped += queue.shift()!.pcm.length;
+    if (!started && queue.length > backlog) dropped += queue.shift()!.pcm.length;
     if (started) flush();
   };
 
   // Open the microphone and ask for a pass at the same time; audio waits in a queue until the line is open.
   const passP = takePass(asStudent).then((t) => ({ t }), (e: unknown) => ({ e }));
-  const mic = await openMic((x) => {
+  const hear = (x: Float32Array) => {
+    taps.forEach((f) => f(x));
     if (!live) return;
     if (!micStart) micStart = performance.now() - x.length / 16;
     hearVoice(x);
@@ -223,8 +247,10 @@ export async function listenCloud(
         bn = 0;
       }
     }
-  }, onProblem);
-  const none: CloudListener = { stop() {}, finish: () => Promise.resolve(), words: () => [] };
+  };
+  const mic = opts.source ? opts.source(hear) : await openMic(hear, onProblem);
+  const tap = (f: (x: Float32Array) => void): Mic => { taps.add(f); return { release: () => { taps.delete(f); } }; };
+  const none: CloudListener = { stop() {}, finish: () => Promise.resolve(), words: () => [], tap };
   if (!mic) return none;
 
   const got = await passP;
@@ -289,10 +315,11 @@ export async function listenCloud(
     };
     sock.onclose = () => { clearTimeout(opening); if (retry()) return; if (live) fail("unavailable"); else done?.(); };
   };
-  connect(got.t, !stampsOff());
+  connect(got.t, !opts.booster && !stampsOff()); // the booster's words are never played back
 
   return {
     words: () => timed.slice(),
+    tap,
     stop() {
       if (!live && !done) return;
       live = false;

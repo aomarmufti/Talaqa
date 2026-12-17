@@ -10,7 +10,7 @@ import { ApiError, studentApi, type ShelfBook, type StudentHome } from "../lib/a
 import { BUDDIES, buddyById, buddyName, halaVoiced, phrasesOf, PRAISE, QUIZ_END, RETRY, type Buddy } from "../lib/buddies.ts";
 import { cover, I, PAIRS, SYM } from "../lib/content.ts";
 import { ARW, getLang, L } from "../lib/i18n.ts";
-import { cloudSupported, listenCloud, prefetchPass } from "../lib/cloud.ts";
+import { cloudSupported, listenCloud, prefetchPass, type CloudListener } from "../lib/cloud.ts";
 import { earsReady, earsSupported, listenOnDevice, loadEars, preloadEars, primeAudio, type EarsListener } from "../lib/ears.ts";
 import { halaClip, playHala, preloadHala, stopHala, unlockHala, unlockHalaOnFirstTap, type HalaClip } from "../lib/hala.ts";
 import {
@@ -20,7 +20,7 @@ import {
 import { $, bidi, esc, reduced, store, toast, wait } from "../lib/util.ts";
 import { DEMO_BOOKS, DEMO_KID, type DemoBook } from "./demo-data.ts";
 import { buildSimScript, passageSegments, practiceSegments, simSegments, type SimEvent } from "./sim.ts";
-import { finalStates, fmtTime, keepMarks, liveStates, wordsHtml, wordTimes, type WordState } from "./words.ts";
+import { boostStates, finalStates, fmtTime, keepMarks, liveStates, wordsHtml, wordTimes, type WordState } from "./words.ts";
 import { closeModal, openModal } from "./ui.ts";
 import { micErrorDetail } from "../lib/mic.ts";
 import { armTake, dropTake, endTake, freeTake, takeFailedWithBrowser, takeOwnStream, takeRecording, type Take } from "../lib/take.ts";
@@ -76,6 +76,11 @@ interface Session {
   takeWithBrowser?: boolean;
   /** When each heard word first showed up (performance.now() ms), by its place in the transcript. */
   seen: number[];
+  /** The second cloud line, which only shows words sooner, and what it has heard (see boostStates). */
+  boost?: CloudListener | null;
+  boostText?: string;
+  /** The first listener's last colours and the text they came from: `memo` counts reads, so the same read must not be counted twice when only the second listener has moved. */
+  lastRead?: { key: string; st: WordState[] | null };
 }
 
 interface ReaderState {
@@ -421,7 +426,11 @@ function onTranscript(): void {
   const hyp = tokenizeTranscript(text);
   // The microphone's unsettled words are still changing; the demo reader's words are already whole.
   const tent = session.mode === "live" && session.interim ? tokenizeTranscript(session.finalText).length : Infinity;
-  if (hyp.length) renderWords(keepMarks(session.shown, liveStates(R.tokens, align(R.tokens, hyp), tent, session.memo)));
+  const key = text + "\u0000" + tent;
+  if (session.lastRead?.key !== key) session.lastRead = { key, st: hyp.length ? liveStates(R.tokens, align(R.tokens, hyp), tent, session.memo) : null };
+  let st = session.lastRead.st;
+  if (session.boostText) st = boostStates(st ?? R.tokens.map(() => ({ cls: "" })), align(R.tokens, tokenizeTranscript(session.boostText)));
+  if (st) renderWords(keepMarks(session.shown, st));
 }
 
 function stopSession(silent: boolean): void {
@@ -430,6 +439,7 @@ function stopSession(silent: boolean): void {
   clearInterval(s.timerId);
   s.timeouts.forEach(clearTimeout);
   s.rec?.stop();
+  s.boost?.stop();
   stopSpeaking();
   const secs = Math.max(1, elapsed()), text = (s.finalText + " " + s.interim).trim();
   session = null;
@@ -626,7 +636,21 @@ async function runCloud(): Promise<void> {
   if (session !== my) { rec.stop(); return; }
   my.rec = rec;
   my.t0 = performance.now(); // the clock starts once the microphone is open
-  void prefetchPass(asStudent); // the next read's pass
+  void startBooster(my, rec, asStudent).finally(() => void prefetchPass(asStudent)); // then the next read's passes
+}
+
+/** A second line on the read, to show words sooner (CloudOptions.booster). If it fails, the read goes on without it. */
+async function startBooster(my: Session, main: CloudListener, asStudent: boolean): Promise<void> {
+  const b = await listenCloud(
+    asStudent,
+    (committed, interim) => { if (session === my && !my.closing) { my.boostText = (committed + " " + interim).trim(); onTranscript(); } },
+    () => {},
+    () => { if (session === my) my.boost = null; },
+    undefined,
+    { booster: true, source: (f) => main.tap(f) },
+  );
+  if (session !== my || my.closing) return b.stop();
+  my.boost = b;
 }
 
 function onHeard(my: Session, committed: string, interim: string): void {
@@ -698,6 +722,7 @@ async function finishLive(): Promise<void> {
   if (!my || my.closing) return;
   if (my.mode !== "live" || !my.rec || !("finish" in my.rec)) return stopSession(false);
   my.closing = true;
+  my.boost?.stop();
   my.tEnd = performance.now();
   await my.rec.finish();
   if (session === my) stopSession(false);

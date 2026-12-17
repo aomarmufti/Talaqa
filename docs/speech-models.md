@@ -66,9 +66,14 @@ v3 Live is tuned for accuracy and publishes no latency). It sends back the phras
 locks a phrase in after half a second of quiet. A reader who reads straight on may never pause that long, and an open
 phrase gets slower to transcribe as it grows, so once a phrase has run 3 seconds Talaqa closes it at the next short gap
 between words (10 seconds at most). A word skipped mid-phrase is marked once the reader has read two words after it. While a voice is heard, the browser underlines the next word straight
-away, so the page reacts before any words come back. The browser gets a single-use pass from the `listen` Edge Function for each read;
+away, so the page reacts before any words come back. The browser gets single-use passes from the `listen` Edge Function;
 the ElevenLabs key never leaves the server. Each caller has an hourly number of passes (60 for a teacher, 30 for a
-child, 10 for a demo visitor, and 300 demo reads a day in all), and each session closes after 5 minutes.
+child, 40 for a demo visitor, and 300 demo passes a day in all), and each session closes after 5 minutes.
+A read opens two sessions on the same microphone, the second just after the first, and so uses two
+passes. The service sends its running guess about once a second, and two sessions out of step shorten the wait: in replays
+of recorded reads, words read right turned green a median of 0.35 s after they were said (p90 0.75 s), against 0.5 s
+(p90 1 s) with one session. The second session only turns words green (`boostStates` in `src/app/words.ts`); the first
+decides every red mark and the score, and if the second fails the read carries on without it.
 If the backend has no ElevenLabs key, Talaqa goes straight to the on-device listener. If the service fails during a
 read, it says so and switches for the next five minutes.
 
