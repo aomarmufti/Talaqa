@@ -19,11 +19,20 @@ const PARAMS = {
   commit_strategy: "vad",
   vad_silence_threshold_secs: "0.5",
 };
+// A reader who reads straight on never leaves half a second of quiet, and an unfinished phrase gets
+// slower to transcribe the longer it grows. So once a phrase has run this long, it is closed at the
+// next short gap between words (or, with no gap at all, at the longest). Closed words are final.
+const PHRASE_MS = 3000, GAP_MS = 140, LONGEST_MS = 10_000;
+// Each word's start and end in the audio, so the result page can play back how each word was read.
+const STAMPS_OFF = "talaqa_stt_no_stamps";
 const CHUNK = 1600; // 100 ms of audio per message
 // The service ends the session ("queue_overflow") if audio comes faster than it is spoken, so audio
-// heard while the line opens is sent afterwards at twice real time, never in one burst. At most 3 s waits.
-const BACKLOG = 30, CATCH_UP_MS = 50;
+// heard while the line opens is sent afterwards at twice real time, never in one burst. At most 5 s waits.
+const BACKLOG = 50, CATCH_UP_MS = 50;
 const PASS_TTL = 10 * 60_000; // passes last 15 minutes: use one fetched within 10
+
+/** A word heard, with when it was said (performance.now() milliseconds), if the service said so. */
+export interface TimedWord { w: string; s: number; e: number }
 
 /** Why the cloud listener stopped: not set up on this backend, or failed this time. */
 export type CloudFailure = "not_configured" | "unavailable";
@@ -77,6 +86,14 @@ const FATAL = new Set([
 // Of those, the ones that won't clear up in a few minutes: the account is out of credit or the key is refused.
 const ACCOUNT = new Set(["auth_error", "quota_exceeded", "unaccepted_terms"]);
 
+// Turned away once: ask again the next day.
+const stampsOff = () => { try { return Date.now() - Number(localStorage.getItem(STAMPS_OFF) ?? 0) < 86_400_000; } catch { return false; } };
+
+export interface CloudListener extends EarsListener {
+  /** Every word locked in so far, in order, with when it was said where the service said so (else NaN). */
+  words(): TimedWord[];
+}
+
 /**
  * Listens in Arabic through the cloud. `onText` gets the phrases locked in so far and the phrase still
  * being read. `onFail` is called at most once, if the pass, the connection or the service fails.
@@ -87,14 +104,23 @@ export async function listenCloud(
   onProblem: (p: MicProblem) => void,
   onFail: (why: CloudFailure) => void,
   onVoice?: (speaking: boolean) => void,
-): Promise<EarsListener> {
+): Promise<CloudListener> {
   const commits: string[] = [];
+  const timed: TimedWord[] = [];
   let interim = "", live = true, failed = false, started = false;
   let ws: WebSocket | null = null;
   let done: (() => void) | null = null;
   const queue: { pcm: Int16Array; commit: boolean }[] = [];
   let pump: ReturnType<typeof setInterval> | undefined;
   let buf = new Int16Array(CHUNK), bn = 0;
+  // Where the audio is: when the first sample was heard, samples sent, and samples dropped before the
+  // line opened. The service's times count the samples it was sent.
+  let micStart = 0, sent = 0, dropped = 0;
+  const wall = (secs: number) => micStart + (secs + dropped / 16000) * 1000;
+  // The phrase being read: how long it has run, and whether to close it with the next chunk. Where each
+  // phrase starts in the audio: the one being locked in next, then those closed but not yet locked in.
+  let phraseMs = 0, closeNext = false, from = 0;
+  const froms: number[] = [];
   // Voice on the line, from the loudness against a running noise floor: lets the page show at once
   // which word is being read, before its text comes back.
   let floor = 0.004, voiced = false, quietMs = 0;
@@ -106,6 +132,29 @@ export async function listenCloud(
     quietMs = loud ? 0 : quietMs + (x.length / 16);
     const now = loud || (voiced && quietMs < 300);
     if (now !== voiced) { voiced = now; if (live) onVoice?.(now); }
+    phraseMs += x.length / 16;
+    if (!closeNext && ((phraseMs > PHRASE_MS && quietMs >= GAP_MS) || phraseMs > LONGEST_MS)) closeNext = true;
+  };
+
+  /** A phrase locked in: its words, timed if the service sent their times. */
+  let lastCount = 0, lastFrom = 0;
+  const lockIn = (text: string, words?: { text?: string; start?: number; end?: number; type?: string }[], again = false) => {
+    // Again: the same phrase, now with its times. It started where the first lock-in said.
+    const next = from;
+    if (again) { commits.pop(); timed.length -= lastCount; from = lastFrom; } else lastFrom = from;
+    commits.push(text);
+    const n = timed.length;
+    const list = (words ?? []).filter((w) => (w.type ?? "word") === "word" && w.text?.trim() && Number.isFinite(w.start) && Number.isFinite(w.end));
+    if (list.length) {
+      // Times count from the start of the session; if they count from the start of the phrase instead, move them.
+      const shift = list[0].start! < from - 0.75 ? from : 0;
+      for (const w of list) for (const part of w.text!.trim().split(/\s+/)) timed.push({ w: part, s: wall(w.start! + shift), e: wall(w.end! + shift) });
+    } else for (const part of text.split(/\s+/).filter(Boolean)) timed.push({ w: part, s: NaN, e: NaN });
+    lastCount = timed.length - n;
+    if (again) { from = next; return; }
+    // The next phrase starts where this one was closed: known when Talaqa closed it, else about now.
+    if (froms.length) from = froms.shift()!;
+    else { from = Math.max(from, sent / 16000 - 0.3); phraseMs = 0; }
   };
 
   const emit = () => onText(commits.join(" ").trim(), interim.trim());
@@ -122,8 +171,11 @@ export async function listenCloud(
     onFail(why);
   };
   const open = () => ws?.readyState === WebSocket.OPEN && started;
-  const put = (pcm: Int16Array, commit: boolean) =>
+  const put = (pcm: Int16Array, commit: boolean) => {
     ws!.send(JSON.stringify({ message_type: "input_audio_chunk", audio_base_64: base64(pcm), commit, sample_rate: 16000 }));
+    sent += pcm.length;
+    if (commit) { froms.push(sent / 16000); phraseMs = 0; }
+  };
   // Sends what waited while the line opened, one chunk every 50 ms, then live audio goes straight out.
   const flush = () => {
     if (pump !== undefined || !queue.length) return;
@@ -137,7 +189,7 @@ export async function listenCloud(
   const send = (pcm: Int16Array, commit = false) => {
     if (open() && !queue.length) return put(pcm, commit);
     queue.push({ pcm, commit });
-    if (!started && queue.length > BACKLOG) queue.shift();
+    if (!started && queue.length > BACKLOG) dropped += queue.shift()!.pcm.length;
     if (started) flush();
   };
 
@@ -145,43 +197,90 @@ export async function listenCloud(
   const passP = takePass(asStudent).then((t) => ({ t }), (e: unknown) => ({ e }));
   const mic = await openMic((x) => {
     if (!live) return;
+    if (!micStart) micStart = performance.now() - x.length / 16;
     hearVoice(x);
     for (let i = 0; i < x.length; i++) {
       const v = Math.max(-1, Math.min(1, x[i]));
       buf[bn++] = v < 0 ? v * 32768 : v * 32767;
-      if (bn === CHUNK) { send(buf); buf = new Int16Array(CHUNK); bn = 0; }
+      if (bn === CHUNK) {
+        // Close a long phrase at a gap between words (see PHRASE_MS), but never one still in the queue.
+        const close = closeNext && started && !queue.length;
+        if (close) closeNext = false;
+        send(buf, close);
+        buf = new Int16Array(CHUNK);
+        bn = 0;
+      }
     }
   }, onProblem);
-  if (!mic) return { stop() {}, finish: () => Promise.resolve() };
+  const none: CloudListener = { stop() {}, finish: () => Promise.resolve(), words: () => [] };
+  if (!mic) return none;
 
   const got = await passP;
-  if (!live) return { stop() {}, finish: () => Promise.resolve() };
+  if (!live) return none;
   if ("e" in got) {
     queueMicrotask(() => fail(notConfigured(got.e) ? "not_configured" : "unavailable"));
-    return { stop() { live = false; mic.release(); }, finish: () => Promise.resolve() };
+    return { ...none, stop() { live = false; mic.release(); } };
   }
 
-  ws = new WebSocket(`${WS}?${new URLSearchParams({ ...PARAMS, token: got.t })}`);
-  const opening = setTimeout(() => { if (!started) fail("unavailable"); }, 8000);
-  ws.onmessage = (ev) => {
-    let m: { message_type?: string; text?: string };
-    try { m = JSON.parse(String(ev.data)); } catch { return; }
-    const type = m.message_type ?? "";
-    if (type === "session_started") { started = true; clearTimeout(opening); flush(); }
-    else if (type === "partial_transcript") { interim = m.text ?? ""; if (live) emit(); }
-    else if (type === "committed_transcript") {
-      // At the end of a read, an empty last commit keeps the words already shown rather than dropping them.
-      const t = m.text?.trim() || (done ? interim.trim() : "");
-      if (t) commits.push(t);
-      interim = "";
-      if (live || done) emit();
-      done?.();
-    } else if (type === "insufficient_audio_activity") done?.(); // nothing left to transcribe
-    else if (FATAL.has(type)) { console.warn("[talaqa] cloud listener:", type, (m as { error?: string }).error ?? ""); fail("unavailable", ACCOUNT.has(type)); }
+  let opening: ReturnType<typeof setTimeout> | undefined;
+  const connect = (token: string, stamps: boolean) => {
+    const q = new URLSearchParams({ ...PARAMS, token });
+    if (stamps) q.set("include_timestamps", "true");
+    const sock = new WebSocket(`${WS}?${q}`);
+    ws = sock;
+    // Asked for word times and turned away before the session started: this service doesn't take them.
+    // Remember that, and open the line again without them.
+    let retried = false;
+    const retry = () => {
+      if (!stamps || started || retried || !live) return false;
+      retried = true;
+      try { localStorage.setItem(STAMPS_OFF, String(Date.now())); } catch { /* private mode */ }
+      console.warn("[talaqa] cloud listener: no word times on this service");
+      clearTimeout(opening);
+      sock.onclose = sock.onmessage = null;
+      try { sock.close(); } catch { /* closed */ }
+      void takePass(asStudent).then((t) => { if (live) { connect(t, false); void prefetchPass(asStudent); } }, () => fail("unavailable"));
+      return true;
+    };
+    clearTimeout(opening);
+    opening = setTimeout(() => { if (!started) fail("unavailable"); }, 8000);
+    // The last message was a phrase's plain text, or its timed words: the other of the pair may follow.
+    let after: "" | "plain" | "timed" = "";
+    sock.onmessage = (ev) => {
+      let m: { message_type?: string; text?: string; words?: { text?: string; start?: number; end?: number; type?: string }[] };
+      try { m = JSON.parse(String(ev.data)); } catch { return; }
+      const type = m.message_type ?? "";
+      if (type === "session_started") { started = true; clearTimeout(opening); flush(); }
+      else if (type === "partial_transcript") { after = ""; interim = m.text ?? ""; if (live) emit(); }
+      else if (type === "committed_transcript" || type === "committed_transcript_with_timestamps") {
+        const t = m.text?.trim() || "";
+        if (type === "committed_transcript_with_timestamps") {
+          // Right after the phrase's plain text: these are its words, timed. Else it is the phrase itself.
+          if (after === "plain") { after = ""; if (t) lockIn(t, m.words, true); return; }
+          if (t) { lockIn(t, m.words); after = "timed"; }
+        } else if (after === "timed") {
+          after = ""; // the plain text of the phrase just locked in with its times
+        } else {
+          // At the end of a read, an empty last commit keeps the words already shown rather than dropping them.
+          const text = t || (done ? interim.trim() : "");
+          if (text) { lockIn(text); after = "plain"; }
+        }
+        interim = "";
+        if (live || done) emit();
+        done?.();
+      } else if (type === "insufficient_audio_activity") done?.(); // nothing left to transcribe
+      else if (FATAL.has(type)) {
+        if (retry()) return;
+        console.warn("[talaqa] cloud listener:", type, (m as { error?: string }).error ?? "");
+        fail("unavailable", ACCOUNT.has(type));
+      }
+    };
+    sock.onclose = () => { clearTimeout(opening); if (retry()) return; if (live) fail("unavailable"); else done?.(); };
   };
-  ws.onclose = () => { clearTimeout(opening); if (live) fail("unavailable"); else done?.(); };
+  connect(got.t, !stampsOff());
 
   return {
+    words: () => timed.slice(),
     stop() {
       if (!live && !done) return;
       live = false;
@@ -201,7 +300,12 @@ export async function listenCloud(
       send(buf.slice(0, Math.max(bn, 160)), true);
       return new Promise<void>((res) => {
         const t = setTimeout(() => done?.(), 2500 + queue.length * CATCH_UP_MS);
-        done = () => { clearTimeout(t); clearInterval(pump); done = null; try { ws?.close(); } catch { /* closed */ } res(); };
+        // With word times on, their message comes just after the phrase's text: wait a moment for it.
+        done = () => {
+          clearTimeout(t);
+          done = null;
+          setTimeout(() => { clearInterval(pump); try { ws?.close(); } catch { /* closed */ } res(); }, stampsOff() ? 0 : 150);
+        };
       });
     },
   };

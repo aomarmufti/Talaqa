@@ -12,6 +12,8 @@ export interface Take {
   /** File extension the server accepts: webm, mp4 or ogg. */
   ext: string;
   seconds: number;
+  /** When recording started (performance.now() ms): words' times line up with the recording from it. */
+  at: number;
 }
 
 const OFF_KEY = "talaqa_take_with_browser_off";
@@ -47,7 +49,7 @@ export function takeStream(stream: MediaStream): void {
   }
   chunks = [];
   t0 = performance.now();
-  const r = rec;
+  const r = rec, at = t0;
   stopped = new Promise((res) => {
     r.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
     r.onstop = () => {
@@ -55,7 +57,7 @@ export function takeStream(stream: MediaStream): void {
       const blob = new Blob(chunks, { type: type.split(";")[0] });
       chunks = [];
       if (rec === r) rec = null;
-      res(blob.size > 1000 ? { blob, url: URL.createObjectURL(blob), ext: extOf(type), seconds: Math.round((performance.now() - t0) / 100) / 10 } : null);
+      res(blob.size > 1000 ? { blob, url: URL.createObjectURL(blob), ext: extOf(type), seconds: Math.round((performance.now() - at) / 100) / 10, at } : null);
     };
   });
   // Data every second, so a stream cut off by the browser still leaves what was said.

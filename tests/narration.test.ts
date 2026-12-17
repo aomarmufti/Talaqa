@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { tokenizePassage } from "../supabase/functions/_shared/scoring.ts";
-import { DEMO_BOOKS } from "../src/app/demo-data.ts";
+import { PUNCT, stripDiacritics, tokenizePassage } from "../supabase/functions/_shared/scoring.ts";
+import { DEMO_BOOKS, DEMO_SLIPS } from "../src/app/demo-data.ts";
 import { buildSimScript, passageSegments, simSegments } from "../src/app/sim.ts";
 import { clipKey, clipText, segmentTimes, type Alignment } from "../src/lib/narration.ts";
 
@@ -39,13 +39,21 @@ describe("Hala's recordings", () => {
     for (let i = 1; i < t.length; i++) expect(t[i][0]).toBeGreaterThan(t[i - 1][0]);
   });
 
-  it("records the demo read with its slips and the passage's punctuation", () => {
-    const b = DEMO_BOOKS[1];
+  it("scripts a demo read with slips, keeping the passage's punctuation", () => {
+    const b = { ...DEMO_BOOKS[1], sim: DEMO_SLIPS[DEMO_BOOKS[1].id] };
     const segs = simSegments(buildSimScript(b, tokenizePassage(b.body)).evts);
     expect(segs).toContain("الْحُضَارَ");
     expect(segs).toContain("وَالْفَوَا…");
     expect(segs.some((s) => s.endsWith("الْجُمُعَةِ."))).toBe(true);
     expect(segs.filter((s) => s.startsWith("جَدِّهِ")).length).toBe(2);
+  });
+
+  it("has Hala read each demo book perfectly: her read is the story, word for word", () => {
+    for (const b of DEMO_BOOKS) {
+      const toks = tokenizePassage(b.body);
+      expect(Object.keys(b.sim), b.id).toEqual([]);
+      expect(buildSimScript(b, toks).evts.map((e) => e.w), b.id).toEqual(toks.map((t) => stripDiacritics(t.disp.replace(PUNCT, ""))));
+    }
   });
 });
 

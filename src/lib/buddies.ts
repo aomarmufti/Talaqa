@@ -38,6 +38,9 @@ export const RETRY = "لَا بَأْسَ. لِنَبْحَثْ فِي الْق�
 /** At the end of the questions: every one right first time, or not. */
 export const QUIZ_END = { all: "رَائِعٌ! كُلُّ الْإِجَابَاتِ صَحِيحَةٌ.", some: "جَمِيلٌ! كُلُّ إِجَابَةٍ مَوْجُودَةٌ فِي الْقِصَّةِ." };
 
+/** Buddies who speak in Hala's recorded voice (a young woman's): Salma and Ms Huda. */
+export const halaVoiced = (b: Buddy): boolean => b.kind !== "boy";
+
 export const buddyById = (id: string | null | undefined): Buddy => BUDDIES.find((b) => b.id === id) ?? BUDDIES[0];
 
 /** A buddy's name for the page: English, or Arabic without harakat. */
