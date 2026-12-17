@@ -20,13 +20,12 @@ const PARAMS = {
   commit_strategy: "vad",
   vad_silence_threshold_secs: "0.5",
 };
-// A reader who reads straight on never leaves half a second of quiet, and an unfinished phrase gets
-// slower to transcribe the longer it grows. So once a phrase has run this long, it is closed at the
-// next short gap between words (or, with no gap at all, at the longest). Closed words are final.
-// The gap is longer than the hush inside a word (the hold of a doubled letter in جَدِّهِ, the catch of a
-// hamza in رَأَى, about 100–180 ms): closed there, the word came back in two pieces and was marked wrong.
-// A reader who never pauses that long gets a phrase closed at a shorter gap once it has run on.
-const PHRASE_MS = 3000, GAP_MS = 240, LATE_MS = 5000, LATE_GAP_MS = 160, LONGEST_MS = 10_000;
+// Talaqa never closes a phrase itself while the child reads: only the service does, at half a second of
+// quiet. It used to close a phrase once it had run 3 seconds, at the next short gap between words, so
+// that words came back sooner. Closed mid-sentence, the listener heard worse: in a recorded read where
+// every word was right, this line heard رَأَى سَالِمٌ as "واسألي من" and وَخُبْزًا سَاخِنًا as "وأخذ تسخين",
+// while a second line on the same microphone that let the service close its own phrases heard them right.
+// The second line (see CloudOptions.booster) now shows words sooner instead.
 // Each word's start and end in the audio, so the result page can play back how each word was read.
 const STAMPS_OFF = "talaqa_stt_no_stamps";
 const CHUNK = 1600; // 100 ms of audio per message
@@ -118,7 +117,7 @@ export interface CloudOptions {
    * once a second, so a word waits up to a second to show. A second line, started a moment later and
    * left to close its own phrases, sends its words between the first line's: measured, a word shows
    * about 0.4 s after it is said in place of 0.55 s, and 0.8 s at worst in place of 1.05 s. It never
-   * forces a phrase closed, sends only what is heard once it is open, and its failing changes nothing
+   * forces a phrase closed (neither does the first line), sends only what is heard once it is open, and its failing changes nothing
    * else: no rest from the cloud, no other listener.
    */
   booster?: boolean;
@@ -152,9 +151,9 @@ export async function listenCloud(
   // line opened. The service's times count the samples it was sent.
   let micStart = 0, sent = 0, dropped = 0;
   const wall = (secs: number) => micStart + (secs + dropped / 16000) * 1000;
-  // The phrase being read: how long it has run, and whether to close it with the next chunk. Where each
-  // phrase starts in the audio: the one being locked in next, then those closed but not yet locked in.
-  let phraseMs = 0, closeNext = false, from = 0;
+  // Where each phrase starts in the audio: the one being locked in next, then those closed but not yet
+  // locked in.
+  let from = 0;
   const froms: number[] = [];
   // Voice on the line, from the loudness against a running noise floor: lets the page show at once
   // which word is being read, before its text comes back.
@@ -167,9 +166,6 @@ export async function listenCloud(
     quietMs = loud ? 0 : quietMs + (x.length / 16);
     const now = loud || (voiced && quietMs < 300);
     if (now !== voiced) { voiced = now; if (live) onVoice?.(now); }
-    phraseMs += x.length / 16;
-    const gap = phraseMs > LATE_MS ? LATE_GAP_MS : GAP_MS;
-    if (!opts.booster && !closeNext && ((phraseMs > PHRASE_MS && quietMs >= gap) || phraseMs > LONGEST_MS)) closeNext = true;
   };
 
   /** A phrase locked in: its words, timed if the service sent their times. */
@@ -190,7 +186,7 @@ export async function listenCloud(
     if (again) { from = next; return; }
     // The next phrase starts where this one was closed: known when Talaqa closed it, else about now.
     if (froms.length) from = froms.shift()!;
-    else { from = Math.max(from, sent / 16000 - 0.3); phraseMs = 0; }
+    else from = Math.max(from, sent / 16000 - 0.3);
   };
 
   const emit = () => onText(commits.join(" ").trim(), interim.trim());
@@ -210,7 +206,7 @@ export async function listenCloud(
   const put = (pcm: Int16Array, commit: boolean) => {
     ws!.send(JSON.stringify({ message_type: "input_audio_chunk", audio_base_64: base64(pcm), commit, sample_rate: 16000 }));
     sent += pcm.length;
-    if (commit) { froms.push(sent / 16000); phraseMs = 0; }
+    if (commit) froms.push(sent / 16000);
   };
   // Sends what waited while the line opened, one chunk every 50 ms, then live audio goes straight out.
   const flush = () => {
@@ -240,10 +236,7 @@ export async function listenCloud(
       const v = Math.max(-1, Math.min(1, x[i]));
       buf[bn++] = v < 0 ? v * 32768 : v * 32767;
       if (bn === CHUNK) {
-        // Close a long phrase at a gap between words (see PHRASE_MS), but never one still in the queue.
-        const close = closeNext && started && !queue.length;
-        if (close) closeNext = false;
-        send(buf, close);
+        send(buf);
         buf = new Int16Array(CHUNK);
         bn = 0;
       }

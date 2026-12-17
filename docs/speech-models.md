@@ -63,9 +63,10 @@ everyday words into Quranic-sounding ones: it heard منطقياً and wrote ل�
 **First choice: the cloud** (`src/lib/cloud.ts`). The microphone is streamed, 100 ms at a time, to ElevenLabs'
 realtime speech-to-text (Scribe v2 Realtime, Arabic: its fastest model, about 150 ms by ElevenLabs' figures; Scribe
 v3 Live is tuned for accuracy and publishes no latency). It sends back the phrase in progress as it is spoken, and
-locks a phrase in after half a second of quiet. A reader who reads straight on may never pause that long, and an open
-phrase gets slower to transcribe as it grows, so once a phrase has run 3 seconds Talaqa closes it at the next short gap
-between words (10 seconds at most). A word skipped mid-phrase is marked once the reader has read two words after it. While a voice is heard, the browser underlines the next word straight
+locks a phrase in after half a second of quiet. Talaqa never closes a phrase itself while the child reads. It used to
+close one once it had run 3 seconds, at the next short gap between words, to get words back sooner; but closed
+mid-sentence, the listener heard worse (in a recorded read where every word was right, رَأَى سَالِمٌ came back as
+"واسألي من"), and the second session below now shows words sooner instead. A word skipped mid-phrase is marked once the reader has read two words after it. While a voice is heard, the browser underlines the next word straight
 away, so the page reacts before any words come back. The browser gets single-use passes from the `listen` Edge Function;
 the ElevenLabs key never leaves the server. Each caller has an hourly number of passes (60 for a teacher, 30 for a
 child, 40 for a demo visitor, and 300 demo passes a day in all), and each session closes after 5 minutes.
