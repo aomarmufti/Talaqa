@@ -22,7 +22,10 @@ const PARAMS = {
 // A reader who reads straight on never leaves half a second of quiet, and an unfinished phrase gets
 // slower to transcribe the longer it grows. So once a phrase has run this long, it is closed at the
 // next short gap between words (or, with no gap at all, at the longest). Closed words are final.
-const PHRASE_MS = 3000, GAP_MS = 140, LONGEST_MS = 10_000;
+// The gap is longer than the hush inside a word (the hold of a doubled letter in جَدِّهِ, the catch of a
+// hamza in رَأَى, about 100–180 ms): closed there, the word came back in two pieces and was marked wrong.
+// A reader who never pauses that long gets a phrase closed at a shorter gap once it has run on.
+const PHRASE_MS = 3000, GAP_MS = 240, LATE_MS = 5000, LATE_GAP_MS = 160, LONGEST_MS = 10_000;
 // Each word's start and end in the audio, so the result page can play back how each word was read.
 const STAMPS_OFF = "talaqa_stt_no_stamps";
 const CHUNK = 1600; // 100 ms of audio per message
@@ -41,6 +44,7 @@ let off = false; // this backend has no cloud listener
 let restUntil = 0; // after a failure, use the on-device listener for a few minutes
 let pass: { token: string; at: number; student: boolean } | null = null;
 let passing: Promise<void> | null = null;
+let fresh: ReturnType<typeof setTimeout> | undefined, refreshes = 0;
 
 export function cloudSupported(): boolean {
   return !off && Date.now() > restUntil && configured && typeof WebSocket !== "undefined" && !!navigator.mediaDevices?.getUserMedia && !!audioCtor();
@@ -53,7 +57,12 @@ export function prefetchPass(asStudent: boolean): Promise<void> {
   if (passing) return passing;
   if (!cloudSupported() || (pass && pass.student === asStudent && Date.now() - pass.at < PASS_TTL)) return Promise.resolve();
   return passing = listenPass(asStudent)
-    .then((r) => { pass = { token: r.token, at: Date.now(), student: asStudent }; })
+    .then((r) => {
+      pass = { token: r.token, at: Date.now(), student: asStudent };
+      // Keep a pass ready while the page stays open (a demo set up well before it is shown), for an hour.
+      clearTimeout(fresh);
+      if (refreshes++ < 6) fresh = setTimeout(() => { if (pass && document.visibilityState !== "hidden") void prefetchPass(asStudent); }, PASS_TTL + 1000);
+    })
     .catch((e) => { if (notConfigured(e)) off = true; })
     .finally(() => { passing = null; });
 }
@@ -62,6 +71,7 @@ async function takePass(asStudent: boolean): Promise<string> {
   if (passing) await passing;
   const p = pass;
   pass = null;
+  refreshes = 0;
   if (p && p.student === asStudent && Date.now() - p.at < PASS_TTL) return p.token;
   try {
     return (await listenPass(asStudent)).token;
@@ -133,7 +143,8 @@ export async function listenCloud(
     const now = loud || (voiced && quietMs < 300);
     if (now !== voiced) { voiced = now; if (live) onVoice?.(now); }
     phraseMs += x.length / 16;
-    if (!closeNext && ((phraseMs > PHRASE_MS && quietMs >= GAP_MS) || phraseMs > LONGEST_MS)) closeNext = true;
+    const gap = phraseMs > LATE_MS ? LATE_GAP_MS : GAP_MS;
+    if (!closeNext && ((phraseMs > PHRASE_MS && quietMs >= gap) || phraseMs > LONGEST_MS)) closeNext = true;
   };
 
   /** A phrase locked in: its words, timed if the service sent their times. */

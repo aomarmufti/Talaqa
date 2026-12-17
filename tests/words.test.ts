@@ -89,6 +89,23 @@ describe("live word colours", () => {
   });
 });
 
+describe("live word colours from the microphone", () => {
+  it("doesn't turn the word being spoken red until the reader has read on past it", () => {
+    // The listener's half-heard guess at the newest word, twice in a row: still being read, so not red.
+    const book = BOOKS.find((b) => b.id === "demo-B")!;
+    const toks = tokenizePassage(book.body);
+    const memo = new Set<string>(), shown: { cls: string }[] = [];
+    const frame = (said: string) => W.keepMarks(shown, W.liveStates(toks, align(toks, tokenizeTranscript(said)), 0, memo)).map((s) => base(s.cls));
+    frame("ذهب سالم مع جدو");
+    expect(frame("ذهب سالم مع جدو")[3]).toBe("");
+    // Heard right in the end: green, never red on the way.
+    expect(frame("ذهب سالم مع جده إلى")[3]).toBe("done ok");
+    // A real slip the reader has read past is shown.
+    frame("ذهب سالم مع جده إلى السوء صباح");
+    expect(frame("ذهب سالم مع جده إلى السوء صباح يوم")[5]).toBe("done bad");
+  });
+});
+
 describe("when each word was said", () => {
   it("uses the listener's word times, joining a lone و to its word as the transcript does", () => {
     const t = W.wordTimes(3, [{ w: "قال", s: 0, e: 400 }, { w: "و", s: 500, e: 550 }, { w: "ابتسم", s: 560, e: 1000 }, { w: "الجد.", s: 1100, e: 1500 }], []);

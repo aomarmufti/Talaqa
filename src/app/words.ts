@@ -40,9 +40,12 @@ export function liveStates(tokens: Token[], ops: Op[], tentHi = Infinity, memo?:
     if (o.type === "ins" || o.type === "nr" || o.k > lastRef) continue;
     if (o.type === "ok") { st[o.k] = { cls: "done ok" }; continue; }
     if (o.type === "sub") {
+      // A word still being spoken is often guessed wrong for a moment, and the last word heard most of
+      // all: it turns red only once two reads agree on it and the reader has read on past it, right.
       const open = o.hi >= tentHi, key = o.k + ":" + o.hyp;
       if (open) seen.add(key);
-      st[o.k] = !open || memo?.has(key) ? { cls: "done bad", tip: L(`Heard: ${o.hyp}`, `سُمعت: ${o.hyp}`) } : { cls: "" };
+      const sure = !open || (memo?.has(key) && o.k < lastOk);
+      st[o.k] = sure ? { cls: "done bad", tip: L(`Heard: ${o.hyp}`, `سُمعت: ${o.hyp}`) } : { cls: "" };
       continue;
     }
     let skipped = o.k <= lastSettled;

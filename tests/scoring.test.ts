@@ -156,3 +156,43 @@ describe("repeated words", () => {
     expect(matched.map((o) => ("hi" in o ? o.hi : -1))).toEqual([0, 1, 2]);
   });
 });
+
+describe("a story read right, however the listener spells it", () => {
+  const errs = (said: string) => scoreRead(MARKET, said, 20).errors.map((e) => `${e.ref}←${e.said ?? ""}`);
+  const RIGHT = "ذهب سالم مع جده إلى السوق صباح يوم الجمعة. رأى سالم الخضار والفواكه بألوان جميلة.";
+
+  it("reads the story right as no errors", () => {
+    expect(errs(RIGHT)).toEqual([]);
+  });
+
+  it("accepts a word the listener heard in two pieces, closing a phrase inside it", () => {
+    // The hold of the doubled د in جَدِّهِ and the catch of the hamza in رَأَى.
+    expect(errs(RIGHT.replace("جده", "جد ه").replace("رأى", "رأ ى"))).toEqual([]);
+  });
+
+  it("accepts two words the listener ran together", () => {
+    expect(errs(RIGHT.replace("يوم الجمعة", "يومالجمعة"))).toEqual([]);
+  });
+
+  it("accepts the other ways a word read right is written", () => {
+    expect(errs(RIGHT.replace(/سالم/g, "سالمن"))).toEqual([]); // tanween written as ن
+    expect(errs(RIGHT.replace("جده", "جدهي"))).toEqual([]); // the -hi of جَدِّهِ written long
+    expect(errs(RIGHT.replace("رأى", "رءا"))).toEqual([]);
+    expect(errs(RIGHT.replace("رأى", "رآ"))).toEqual([]);
+    expect(errs(RIGHT.replace("الخضار", "الخضارة"))).toEqual([]); // the -a of الْخُضَارَ heard as ة
+    expect(scoreRead("اشْتَرَى بُرْتُقَالًا وَخُبْزًا سَاخِنًا", "اشترى برتقال وخبز ساخن", 5).errors).toEqual([]);
+  });
+
+  it("ignores sound tags and words in another script", () => {
+    expect(errs(RIGHT.replace("الخضار", "[صوت ضحك] الخضار (music) OK"))).toEqual([]);
+    expect(tokenizeTranscript("عمري ٨ سنوات")).toEqual(["عمري", "ثماني", "سنوات"]);
+  });
+
+  it("still marks real slips", () => {
+    const slip = (ref: string, said: string) => scoreRead(`${ref} كَانَ`, `${said} كان`, 5).errors.length;
+    for (const [ref, said] of [
+      ["الْحَلِيبَ", "الجليب"], ["الْخُضَارَ", "الحضار"], ["يَحْرُسُ", "يجرس"], ["كَثِيرًا", "كبيرا"], ["سَنَعُودُ", "سعيد"],
+      ["لَنْدَن", "لبنان"], ["سَنَوَاتٍ", "ساعات"], ["ذَهَبَ", "دهب"], ["صَبَاحَ", "سباح"], ["جَدِّهِ", "جدي"], ["سَالِمٌ", "سليم"],
+    ]) expect(slip(ref, said), `${ref} read as ${said}`).toBe(1);
+  });
+});

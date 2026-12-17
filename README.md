@@ -47,7 +47,12 @@ tools/            voice-lines.mjs writes the recording script from the app's own
    listens **on the device** instead (`src/lib/ears.ts`). It is slower, but no audio leaves the device.
    If that can't load either, the browser's own recogniser is used. See
    [docs/speech-models.md](docs/speech-models.md) for how they compare.
-2. The browser scores the transcript live, so the words light up as the child reads.
+2. The browser scores the transcript live, so the words light up as the child reads. A word read right
+   turns green as soon as it is heard. A word turns red only once the listener has settled on it, or
+   has heard it the same way twice and the child has read on past it right: the newest words are often
+   misheard for a moment. The scorer accepts the ways a recogniser spells a word read right (the
+   tanween as ن, a final vowel written long, hamza spellings, a word heard in two pieces or two words
+   run together) and ignores its sound tags and stray English, so only real slips are marked.
 3. When the child finishes, the transcript goes to the `student` function. That function scores it
    again with the same module (`supabase/functions/_shared/scoring.ts`), and the server's result
    is what gets saved. Children can't write to the database directly.
