@@ -79,7 +79,7 @@ do $$
 begin
   if exists (select 1 from pg_available_extensions where name = 'pg_cron')
      and exists (select 1 from pg_available_extensions where name = 'pg_net') then
-    create extension if not exists pg_net;
+    create extension if not exists pg_net with schema extensions;
     create extension if not exists pg_cron;
     perform cron.schedule('talaqa-sweep-recordings', '17 3 * * *', 'select private.sweep_recordings()');
   end if;
