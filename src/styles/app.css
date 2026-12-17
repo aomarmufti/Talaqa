@@ -145,6 +145,10 @@ html[lang="ar"] .win h3{letter-spacing:0}
 .qinvite b{display:block;font-size:16px}
 .qinvite span{font-size:13.5px;color:var(--ink-2)}
 .qinvite .go{margin-inline-start:auto;flex:none}
+.qinvite.take{background:var(--mint-soft);flex-wrap:wrap}
+.qinvite.take .qi{background:var(--mint)}
+.qinvite.take .tbtns{display:flex;gap:8px;align-items:center;margin-inline-start:auto;flex-wrap:wrap}
+.qinvite.take .tsent{display:flex;align-items:center;gap:6px;font-weight:600;font-size:14px;color:#0B6E48}
 .qinvite.done{background:var(--mint-soft)}.qinvite.done .qi{background:var(--mint)}
 @container (max-width:430px){.qinvite{flex-wrap:wrap}.qinvite .go{margin-inline-start:0;width:100%}}
 .qdots{display:flex;gap:6px;margin-inline-start:auto}

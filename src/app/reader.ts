@@ -23,6 +23,7 @@ import { buildSimScript, passageSegments, practiceSegments, simSegments, type Si
 import { fmtTime, keepMarks, liveStates, wordsHtml, type WordState } from "./words.ts";
 import { closeModal, openModal } from "./ui.ts";
 import { micErrorDetail } from "../lib/mic.ts";
+import { armTake, dropTake, endTake, freeTake, takeFailedWithBrowser, takeOwnStream, takeRecording, type Take } from "../lib/take.ts";
 
 type Screen = "home" | "read" | "result" | "quiz";
 type SaveState = "demo" | "saving" | "sent" | "failed";
@@ -35,6 +36,11 @@ interface Result {
   /** The stored read, once saved. */
   readId?: string;
   quiz?: QuizRun;
+  /** The child's own recording of this read: undefined while it is being finished, null if there is none. */
+  take?: Take | null;
+  /** Sending that recording to the teacher. */
+  send?: "sending" | "sent" | "failed";
+  sentUntil?: string;
 }
 /** The questions after a read. Each question gets two tries; only the first counts. */
 interface QuizRun {
@@ -62,6 +68,8 @@ interface Session {
   voice?: boolean;
   ending?: boolean;
   closing?: boolean;
+  /** Recording the child's voice alongside the browser's recogniser (see take.ts). */
+  takeWithBrowser?: boolean;
 }
 
 interface ReaderState {
@@ -81,6 +89,8 @@ interface ReaderState {
   buddy: Buddy;
   /** Answers from an earlier time through, per read: a second go is practice. */
   sentQuiz: Set<Result>;
+  /** The class lets children send a recording of a read to the teacher, kept this many days. */
+  recordings?: { days: number };
   onSignOut?: () => void;
 }
 
@@ -109,6 +119,7 @@ export function mountStudent(el: HTMLElement, home: StudentHome, onSignOut: () =
     mode: "student", kid: home.student, stats: home.stats, className: home.class.name,
     shelf: home.shelf, book: null, tokens: [], screen: "home", harakat: true, sound: true,
     notice: null, lastStates: null, result: null, buddy: savedBuddy(), sentQuiz: new Set(), onSignOut,
+    recordings: home.class.recordings_on ? { days: home.class.recording_days ?? 30 } : undefined,
   };
   void loadClips();
   if (home.shelf[0]) loadBook(home.shelf[0]);
@@ -123,6 +134,7 @@ export function rerenderReader(): void {
 export function stopAll(): void {
   stopSession(true);
   stopListen();
+  clearResult();
   R = null;
 }
 
@@ -377,7 +389,8 @@ function startSession(mode: Session["mode"]): void {
   stopSession(true);
   stopListen();
   session = { mode, finalText: "", interim: "", t0: performance.now(), simTime: 0, timeouts: [], rec: null, memo: new Set(), shown: [] };
-  R!.result = null;
+  clearResult();
+  if (mode === "live") armTake();
   setScreen("read");
   renderWords(R!.tokens.map(() => ({ cls: "" })));
   session.timerId = setInterval(() => { const t = $("timer"); if (t) t.textContent = fmtTime(elapsed()); }, 200);
@@ -410,17 +423,35 @@ function stopSession(silent: boolean): void {
   const secs = Math.max(1, elapsed()), text = (s.finalText + " " + s.interim).trim();
   session = null;
   animateBars(false);
-  if (silent || !R || !R.book) return;
+  if (silent || !R || !R.book) { dropTake(); return; }
   const score = scoreOps(R.tokens, align(R.tokens, tokenizeTranscript(text)), secs);
   if (!score.reached) {
+    dropTake();
+    // Nothing heard while a recording shared the microphone with the browser's recogniser: don't record with it again here.
+    if (s.takeWithBrowser) takeFailedWithBrowser();
     R.notice = L("No speech matched the story. Check the microphone, then try again.", "لم يُطابَق أي كلام مع القصة. تحقّق من الميكروفون ثم حاول مجددًا.");
     setScreen("read");
     return;
   }
-  R.result = { score, prev: null, book: R.book, save: R.mode === "demo" ? "demo" : "saving", transcript: text };
-  if (R.mode === "demo") R.result.prev = 42;
+  const res: Result = { score, prev: null, book: R.book, save: R.mode === "demo" ? "demo" : "saving", transcript: text };
+  R.result = res;
+  if (R.mode === "demo") res.prev = 42;
+  if (s.mode === "live") void endTake().then((t) => {
+    if (R?.result !== res) return freeTake(t);
+    res.take = t;
+    updateTake();
+  });
+  else res.take = null;
   setScreen("result");
   if (R.mode === "student") void saveRead(R.result);
+}
+
+/** Leaves the last result: its recording is thrown away. */
+function clearResult(): void {
+  if (!R) return;
+  stopHearMe();
+  freeTake(R.result?.take);
+  R.result = null;
 }
 
 async function saveRead(res: Result): Promise<void> {
@@ -665,8 +696,16 @@ function runBrowserLive(): void {
   const my = session!;
   my.rec = listen(
     (committed, interim) => onHeard(my, committed, interim),
-    (p) => { if (session === my) { stopSession(true); setScreen("read"); showMicProblem(p); } },
+    (p) => {
+      if (session !== my) return;
+      stopSession(true);
+      setScreen("read");
+      // The recogniser lost the microphone to the recording: carry on without recording.
+      if (my.takeWithBrowser && (p === "nomic" || p === "busy")) { takeFailedWithBrowser(); return runBrowserLive(); }
+      showMicProblem(p);
+    },
   );
+  void takeOwnStream().then(() => { if (session === my) my.takeWithBrowser = takeRecording(); else dropTake(); });
 }
 
 function showMicProblem(p: MicProblem): void {
@@ -734,6 +773,7 @@ function resultHtml(): string {
         <div><b>${delta != null ? (delta >= 0 ? "+" : "") + delta : "–"}</b><span>${L("words a minute vs last time", "كلمة في الدقيقة مقارنة بالمرة السابقة")}</span></div></div>
     </div>
     <div class="polish">
+      <div id="take">${takeHtml(res)}</div>
       ${quizInvite(res)}
       <h4>${cards ? L("Sounds to polish", "أصوات لنُتقنها") : L("A perfect read!", "قراءة مثالية!")}</h4>
       <p>${cards ? L("Tap to hear each one. The green one is how the story says it.", "اضغط لتسمع كل واحدة. الخضراء هي كما في القصة.") : L("Not a single slip. Ready for the next book.", "ولا خطأ واحد. أنت جاهز للكتاب التالي.")}</p>
@@ -774,6 +814,67 @@ const solved = (a: number, t: Tried) => t.includes(a) || t.length >= 2;
 const firstRight = (res: Result) => (res.quiz ? quizRight(res.book.quiz, res.quiz.tried) : 0);
 /** Speaks in the buddy's voice when sound is on (the demo has a Sound switch). */
 const buddySays = (text: string) => { if (R?.sound) void speak(text, R.buddy); };
+
+/* ---------------- the child's own recording ---------------- */
+function takeHtml(res: Result): string {
+  const t = res.take;
+  if (!t) return "";
+  const playing = !!hearMeAudio && !hearMeAudio.paused;
+  const hear = `<button class="go sm ghost" data-act="hearme" aria-pressed="${playing}">${playing ? I.stop : I.play} ${playing ? L("Stop", "إيقاف") : L("Play", "تشغيل")}</button>`;
+  const days = R?.recordings?.days;
+  let send = "";
+  if (R?.mode === "student" && days && res.readId) {
+    if (res.send === "sent") send = `<span class="tsent">${I.check} ${L("Sent to your teacher", "أُرسلت إلى معلّمتك")}</span>`;
+    else if (res.send === "sending") send = `<span class="tsent"><span class="spin" style="border-color:var(--ink-3);border-right-color:transparent"></span> ${L("Sending…", "جارٍ الإرسال…")}</span>`;
+    else send = `<button class="go sm" data-act="sendtake">${res.send === "failed" ? L("Not sent. Try again", "لم تُرسل. حاول مجددًا") : L("Send to my teacher", "أرسلها إلى معلّمتي")}</button>`;
+  }
+  const note = send
+    ? res.send === "sent"
+      ? L(`Only your teacher can hear it. It is deleted after ${days} days.`, `لا يسمعها إلا معلّمتك، وتُحذف بعد ${days} يومًا.`)
+      : L(`If you send it, only your teacher can hear it. It is deleted after ${days} days.`, `إذا أرسلتها فلن يسمعها إلا معلّمتك، وتُحذف بعد ${days} يومًا.`)
+    : L("Only you can hear it, on this device.", "لا يسمعها غيرك، على هذا الجهاز فقط.");
+  return `<div class="qinvite take"><span class="qi">${I.ear}</span><div><b>${L("Hear yourself read", "اسمع قراءتك")}</b><span>${note}</span></div>
+    <div class="tbtns">${hear}${send}</div></div>`;
+}
+
+function updateTake(): void {
+  const el = $("take");
+  if (el && R?.result && R.screen === "result") el.innerHTML = takeHtml(R.result);
+}
+
+let hearMeAudio: HTMLAudioElement | null = null;
+function hearMe(): void {
+  const t = R?.result?.take;
+  if (!t) return;
+  if (hearMeAudio && !hearMeAudio.paused) return stopHearMe();
+  stopSpeaking();
+  unlockSpeech(); // puts iPhone audio back on the speaker after the microphone
+  hearMeAudio = new Audio(t.url);
+  hearMeAudio.onended = hearMeAudio.onpause = () => updateTake();
+  void hearMeAudio.play().catch(() => toast(L("This device can't play the recording.", "لا يستطيع هذا الجهاز تشغيل التسجيل.")));
+  updateTake();
+}
+function stopHearMe(): void {
+  const a = hearMeAudio;
+  hearMeAudio = null;
+  if (a) { a.onended = a.onpause = null; a.pause(); }
+  updateTake();
+}
+
+async function sendTake(res: Result): Promise<void> {
+  if (!res.take || !res.readId || res.send === "sending" || res.send === "sent") return;
+  res.send = "sending";
+  updateTake();
+  try {
+    const out = await studentApi.sendRecording(res.readId, res.take.blob, res.take.ext, res.take.seconds);
+    res.send = "sent";
+    res.sentUntil = out.until;
+  } catch (e) {
+    res.send = e instanceof ApiError && e.code === "already_sent" ? "sent" : "failed";
+    if (e instanceof ApiError && e.code === "recordings_off") { if (R) R.recordings = undefined; res.send = undefined; toast(L("Your teacher has switched recordings off.", "أوقفت معلّمتك التسجيلات.")); }
+  }
+  updateTake();
+}
 
 function quizInvite(res: Result): string {
   const qs = res.book.quiz;
@@ -916,14 +1017,14 @@ function pickBuddy(id: string): void {
 export const readerActions: Record<string, (a: HTMLElement) => void> = {
   pick: (a) => { if (!R) return; loadBook(R.shelf[Number(a.dataset.i)]); setScreen("home"); },
   open: () => { if (!R) return; R.notice = null; setScreen("read"); prepareListener(); },
-  home: () => { stopSession(true); stopListen(); setScreen("home"); },
+  home: () => { stopSession(true); stopListen(); clearResult(); setScreen("home"); },
   sim: () => {
     if (!R) return;
     if (R.sound) { unlockSpeech(); unlockHala(); } // in the tap itself, before anything waits
     if (!(R.book as DemoBook).sim) loadBook(DEMO_BOOKS[1]);
     void runSim();
   },
-  again: () => { if (!R) return; R.result = null; setScreen("read"); prepareListener(); },
+  again: () => { if (!R) return; clearResult(); setScreen("read"); prepareListener(); },
   listen: () => { if (!listening) unlockSpeech(); void listenFirst(); },
   stop: () => void finishLive(),
   mic: () => runLive(),
@@ -953,7 +1054,9 @@ export const readerActions: Record<string, (a: HTMLElement) => void> = {
   qsay: () => { const res = R?.result; if (R && res?.quiz) void speak(res.book.quiz[res.quiz.i].q, R.buddy); },
   qev: () => { const res = R?.result, q = res?.quiz && res.book.quiz[res.quiz.i]; if (R && res && q?.ev) void speak(evSentence(res.book.body, q.ev), R.buddy); },
   qretry: () => { const res = R?.result; if (res) void (res.readId ? saveAnswers(res) : saveRead(res)); },
-  qreread: () => { stopSpeaking(); if (!R) return; R.result = null; setScreen("read"); prepareListener(); },
+  qreread: () => { stopSpeaking(); if (!R) return; clearResult(); setScreen("read"); prepareListener(); },
   retrySave: () => { if (R?.result) void saveRead(R.result); },
+  hearme: () => hearMe(),
+  sendtake: () => { if (R?.result) void sendTake(R.result); },
   signout: () => { const f = R?.onSignOut; stopAll(); closeModal(); f?.(); },
 };

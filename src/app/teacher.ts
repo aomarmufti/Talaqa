@@ -25,11 +25,13 @@ interface TeacherState {
   harakat: boolean;
   loading: boolean;
   error: string | null;
+  /** A link to play a child's recording, fetched when the teacher taps Listen (it lasts ten minutes). */
+  rec: { readId: string; url: string } | null;
 }
 
 const T: TeacherState = {
   classes: [], cls: null, data: null, stats: [], page: "dash", drawer: null,
-  showErrTable: false, libTab: "class", harakat: true, loading: true, error: null,
+  showErrTable: false, libTab: "class", harakat: true, loading: true, error: null, rec: null,
 };
 let host: HTMLElement | null = null;
 /** Called to open student mode for a child on this device. */
@@ -254,6 +256,19 @@ function understandingSec(r: ReadRow): string {
     }).join("")}</div>`;
 }
 
+const hasRecording = (r: ReadRow) => !!r.recording_path && !!r.recording_until && new Date(r.recording_until) > new Date();
+
+/** The child's own recording of this read, if they sent one. */
+function recordingSec(s: StudentRow, r: ReadRow): string {
+  if (!hasRecording(r)) return "";
+  const until = esc(fmtDate(r.recording_until!, { day: "numeric", month: "short" }));
+  const player = T.rec?.readId === r.id
+    ? `<audio controls autoplay preload="auto" src="${esc(T.rec.url)}" style="width:100%"></audio>`
+    : `<button class="btn sm dark" data-act="t.playRec" data-id="${r.id}">${I.play} ${L("Listen", "استمع")}</button>`;
+  return `<div class="recbox"><p class="sub" style="margin:0 0 8px">${I.ear} ${L(`${esc(s.name)} sent you a recording of this read. It is deleted on ${until}.`, `أرسل ${esc(s.name_ar || s.name)} تسجيلًا لهذه القراءة، ويُحذف في ${until}.`)}</p>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">${player}<button class="btn sm" data-act="t.delRec" data-id="${r.id}">${L("Delete now", "احذفه الآن")}</button></div></div>`;
+}
+
 function renderDrawer(): void {
   if (!T.drawer || !T.data) return closeDrawer();
   const x = T.stats.find((y) => y.s.id === T.drawer!.sid);
@@ -269,7 +284,8 @@ function renderDrawer(): void {
       <p class="sub" style="margin:0 0 10px">${L(`${Math.round(R.wcpm)} words a minute · ${Math.round(R.accuracy * 100)}% accuracy · ${R.self_corrections} self-correction${R.self_corrections === 1 ? "" : "s"} and ${R.repetitions} repetition${R.repetitions === 1 ? "" : "s"}, not counted as errors${nOv ? ` · ${nOv} mark${nOv > 1 ? "s" : ""} overruled by you` : ""}`, `${Math.round(R.wcpm)} كلمة في الدقيقة · دقة ${Math.round(R.accuracy * 100)}% · تصحيح ذاتي: ${R.self_corrections} · تكرار: ${R.repetitions} (لا تُحسب أخطاءً)${nOv ? ` · ${nOv} علامة ألغيتَها` : ""}`)}</p>
       <div class="page" lang="ar">${words}</div>
       ${R.transcript ? `<details class="heardlog"><summary>${L("What Talaqa heard", "ما سمعته «طلاقة»")}</summary><p lang="ar" dir="rtl">${esc(R.transcript)}</p></details>` : ""}
-      ${older.length > 1 ? `<div class="readpick">${older.map((r) => `<button class="chipbtn ${r.id === R.id ? "on" : ""}" data-act="t.pickRead" data-id="${r.id}">${esc(fmtDate(r.created_at))} · ${Math.round(r.wcpm)}</button>`).join("")}</div>` : ""}</div>
+      ${recordingSec(s, R)}
+      ${older.length > 1 ? `<div class="readpick">${older.map((r) => `<button class="chipbtn ${r.id === R.id ? "on" : ""}" data-act="t.pickRead" data-id="${r.id}">${hasRecording(r) ? `<span aria-label="${L("recording", "تسجيل")}">${I.ear}</span> ` : ""}${esc(fmtDate(r.created_at))} · ${Math.round(r.wcpm)}</button>`).join("")}</div>` : ""}</div>
       <div class="dsec"><h3>${L("Every slip, with a reason", "كل خطأ، مع سببه")}</h3>${R.errors.length ? `<ul class="elist">${R.errors.map((e: ReadError, i: number) => `<li class="${e.overruled ? "overruled" : ""}"><div class="wp" lang="ar">${e.said === undefined ? `<s>${esc(e.ref)}</s>` : `${esc(e.ref)} ← <s>${esc(e.said)}</s>`}</div>
         <div><div class="c">${catLabel(e.cat)}${detailOf(e) ? `<span class="tag">${bidiIf(detailOf(e))}</span>` : ""}</div><div class="tp">${bidiIf(catTip(e.cat))}<br><button class="ovr" data-act="t.overrule" data-i="${i}">${e.overruled ? `${I.check} ${L("Marked correct by you", "علّمتَها صحيحة")}` : L("Not a mistake", "ليست خطأ")}</button></div></div></li>`).join("")}</ul>` : `<p class="sub" style="margin:0">${L("No slips on this read.", "لا أخطاء في هذه القراءة.")}</p>`}</div>
       ${understandingSec(R)}`;
@@ -521,6 +537,15 @@ function settingsHtml(): string {
       </form>
       <h4>${L("Class code", "رمز الصف")}</h4><p><code class="pin big">${esc(c.join_code)}</code> <button class="btn sm" data-act="t.copyCode">${L("Copy", "نسخ")}</button></p>
     </section>
+    <section class="panel"><h2>${L("Recordings of reads", "تسجيلات القراءة")}</h2>
+      <p class="sub">${L("When this is on, a child can choose to send you a recording of a read, to listen to later. Nothing is recorded for you unless the child taps Send.", "عند تفعيل هذا الخيار، يستطيع الطفل أن يختار إرسال تسجيل لقراءته إليك لتستمع إليه لاحقًا. لا يصلك أي تسجيل ما لم يضغط الطفل «إرسال».")}</p>
+      <form data-form="t.saveRecordings" class="stack">
+        <label class="check"><input type="checkbox" name="on" ${c.recordings_on ? "checked" : ""}> ${L("Let children send me recordings", "اسمح للأطفال بإرسال التسجيلات إليّ")}</label>
+        <label>${L("Delete each recording after", "احذف كل تسجيل بعد")}<select name="days">${[7, 30, 90].map((d) => `<option value="${d}" ${c.recording_days === d ? "selected" : ""}>${L(`${d} days`, `${d} يومًا`)}</option>`).join("")}</select></label>
+        <p class="meta">${L("A child's voice is personal data. Switch this on only once your school agrees: its data protection lead may want it in the school's privacy notice and impact assessment. Only you can play the recordings; you can delete one at any time; deleting a read, a child or this class deletes its recordings too.", "صوت الطفل بيانات شخصية. فعّل هذا الخيار فقط بعد موافقة مدرستك، فقد يرغب مسؤول حماية البيانات فيها في ذكره في إشعار الخصوصية وتقييم الأثر. لا يشغّل التسجيلات غيرك، ويمكنك حذف أي تسجيل متى شئت، وحذف القراءة أو الطفل أو هذا الصف يحذف تسجيلاته أيضًا.")}</p>
+        <button class="btn dark" type="submit">${L("Save", "حفظ")}</button>
+      </form>
+    </section>
     <section class="panel"><h2>${L("More", "المزيد")}</h2>
       <p><button class="btn" data-act="t.newClass">${L("Add another class", "أضف صفًا آخر")}</button></p>
       <p class="sub">${L("Deleting a class deletes its students, their reads and its stories. It can't be undone.", "حذف الصف يحذف طلابه وقراءاتهم وقصصه، ولا يمكن التراجع عنه.")}</p>
@@ -616,6 +641,17 @@ export const teacherActions: Record<string, (a: HTMLElement) => void> = {
   }),
   "t.archive": (a) => run(async () => { await api.updateStudent(a.dataset.id!, { archived: true }); await reload(); }),
   "t.unarchive": (a) => run(async () => { await api.updateStudent(a.dataset.id!, { archived: false }); await reload(); }),
+  "t.playRec": (a) => run(async () => {
+    const id = a.dataset.id!;
+    a.setAttribute("disabled", "");
+    const r = await api.recordingUrl(id);
+    T.rec = { readId: id, url: r.url };
+    renderDrawer();
+  }),
+  "t.delRec": (a) => {
+    if (!confirm(L("Delete this recording for good?", "حذف هذا التسجيل نهائيًا؟"))) return;
+    void run(async () => { await api.deleteRecording(a.dataset.id!); T.rec = null; toast(L("Recording deleted", "حُذف التسجيل")); await reload(); });
+  },
   "t.deleteStudent": (a) => {
     const s = stu(a.dataset.id);
     if (!s || !confirm(L(`Delete ${s.name} and all their reads for good?`, `حذف ${s.name_ar || s.name} وكل قراءاته نهائيًا؟`))) return;
@@ -720,6 +756,14 @@ export const teacherForms: Record<string, (f: HTMLFormElement, btn: HTMLElement 
     closeModal();
     if (studio.sids.length) toast(L(`Assigned to ${studio.sids.length} reader${studio.sids.length > 1 ? "s" : ""}`, `أُرسلت إلى ${studio.sids.length} قارئ`));
     T.libTab = "class";
+    await reload();
+  })),
+  "t.saveRecordings": (f, btn) => void run(() => busy(btn, L("Saving…", "جارٍ الحفظ…"), async () => {
+    const fd = new FormData(f);
+    const on = fd.get("on") === "on", days = Number(fd.get("days")) || 30;
+    if (on && !T.cls!.recordings_on && !confirm(L("Has your school agreed that children may send you recordings of their reading?", "هل وافقت مدرستك على أن يرسل الأطفال إليك تسجيلات لقراءتهم؟"))) return;
+    await api.updateClass(T.cls!.id, { recordings_on: on, recording_days: days });
+    toast(on ? L("Children can now send you recordings", "يستطيع الأطفال الآن إرسال التسجيلات إليك") : L("Recordings are off. Ones already sent are kept until their date.", "التسجيلات متوقفة. ما أُرسل منها يبقى حتى موعد حذفه."));
     await reload();
   })),
   "t.saveClass": (f, btn) => void run(() => busy(btn, L("Saving…", "جارٍ الحفظ…"), async () => {

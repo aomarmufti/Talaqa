@@ -7,6 +7,7 @@ import { checkAnswers, type QuizQuestion, quizRight } from "../_shared/quiz.ts";
 import { readOutcome, scoreRead } from "../_shared/scoring.ts";
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.120.0";
 import { sessionStudent, sha256, type StudentRow } from "../_shared/session.ts";
+import { recordDelete, recordDone, recordStart, recordUrl, sweep } from "./recordings.ts";
 
 const MAX_PIN_FAILS = 5;
 const PIN_WINDOW_MIN = 15;
@@ -76,7 +77,7 @@ async function me(db: SupabaseClient, s: StudentRow, tz: string) {
   const stars = rs.reduce((sum, r) => sum + starsOf(readOutcome(Number(r.accuracy), Number(r.wcpm), r.benchmark_wcpm)), 0);
   return {
     student: { id: s.id, name: s.name, name_ar: s.name_ar, level: s.level },
-    class: { name: s.classes.name },
+    class: { name: s.classes.name, recordings_on: s.classes.recordings_on, recording_days: s.classes.recording_days },
     shelf,
     stats: { reads: rs.length, stars, streak: streakOf(rs.map((r) => r.created_at), tz), last_wcpm: rs[0] ? Number(rs[0].wcpm) : null },
   };
@@ -197,10 +198,19 @@ Deno.serve(async (req) => {
       return json(req, { token: await createSession(db, kid.id, 12) });
     }
 
+    if (action === "sweep") return json(req, await sweep(db));
+    if (action === "record_url" || action === "record_delete") {
+      const teacherId = await requireTeacher(req, db);
+      const readId = str(body.read_id, 64);
+      return json(req, action === "record_url" ? await recordUrl(db, teacherId, readId) : await recordDelete(db, teacherId, readId));
+    }
+
     const s = await sessionStudent(req, db);
     if (action === "me") return json(req, await me(db, s, str(body.tz, 64) || "Asia/Dubai"));
     if (action === "submit") return json(req, await submit(db, s, body));
     if (action === "answers") return json(req, await answers(db, s, body));
+    if (action === "record_start") return json(req, await recordStart(db, s, body));
+    if (action === "record_done") return json(req, await recordDone(db, s, body));
     if (action === "logout") {
       await db.from("student_sessions").delete().eq("token_hash", await sha256(req.headers.get("x-student-token") ?? ""));
       return json(req, { ok: true });

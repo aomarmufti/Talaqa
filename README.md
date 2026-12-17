@@ -66,12 +66,28 @@ tools/            voice-lines.mjs writes the recording script from the app's own
   correct or add questions when they review a story. **Write with Claude** writes three questions with
   each story.
 
+### Recordings of a read
+- After a live read, the result page offers **Hear yourself read**: the child plays back their own
+  reading. It is recorded on the device (`src/lib/take.ts`) from the same microphone stream the
+  listener uses, kept in the page's memory and dropped when the child leaves the result.
+- **Send to my teacher** appears only in a class whose teacher has switched recordings on
+  (**Settings → Recordings of reads**, off by default, kept for 7, 30 or 90 days). The `student`
+  function hands the browser a one-time upload link into the private `recordings` storage bucket, then
+  checks the file and dates it. No browser role can reach the bucket: the class's teacher plays a
+  recording through a ten-minute link from the same function, and can delete it from the reader drawer.
+- Recordings are deleted when their date passes, and with their read, child or class: a daily database
+  job (`pg_cron`) asks the `student` function to `sweep`, which also runs whenever a recording is sent
+  or played. The job needs the project's URL in Vault (setup step 6).
+- With the browser's recogniser, the take opens a second microphone stream. Where the recogniser and a
+  recording can't share the microphone (a read with no words heard, or the recogniser losing the
+  microphone), the device stops recording with it.
+
 ### Reading buddies
 - The child picks who reads to them and asks the questions: Salma or Omar (classmates) or Ms Huda
   (a teacher). The choice is kept on the device.
 - On the device, a classmate's voice is the device's adult Arabic voice with the pitch raised.
 - Recordings by a voice actor play instead where they exist: see `public/voices/README.md`.
-  Children are never recorded.
+  Children's voices are never used for the buddies.
 - Until a buddy has recordings of a whole story, Salma reads it in Hala's recorded voice (below) where
   there is one, so a girl's voice reads it with each word lighting up as it is said.
 
@@ -177,6 +193,10 @@ You need a Supabase project, an Anthropic API key and this GitHub repository.
    - add the same URL to **Redirect URLs**, plus `http://localhost:5173/app/` for local work.
 
    Sign-up confirmation and password reset emails link back there.
+6. For recordings to be deleted on time, give the daily clean-up job the project's URL. In the SQL editor:
+   ```sql
+   select vault.create_secret('https://<your-project-ref>.supabase.co', 'project_url');
+   ```
 
 ### 2. GitHub Pages
 1. **Settings → Pages → Source**: choose **GitHub Actions**.
@@ -225,10 +245,16 @@ The in-app page `/app/#/privacy` explains to schools what is stored and where. I
 - **Teachers:** name and email.
 - **Children:** first names, a PIN, a level and a home dialect.
 - **Reads:** the recogniser's text and the scores.
-- **Never stored:** audio. While a child reads, the audio is streamed to ElevenLabs to be turned into
-  text; ElevenLabs may keep it under its own retention policy unless the plan has zero retention.
+- **Audio:** stored only when the teacher has switched recordings on for the class and the child taps
+  **Send to my teacher**; then kept in a private EU bucket for the class's 7, 30 or 90 days, playable
+  only by the class's teacher, and deleted automatically. Otherwise a child's own recording stays on
+  the device and is dropped after the result page. A recording is never used to identify a child by
+  voice (which would make it biometric, special-category data under GDPR). Schools are the
+  controller: they should cover recordings in their privacy notice and DPIA before switching them on.
+- While a child reads, the audio is streamed to ElevenLabs to be turned into text; ElevenLabs may keep
+  it under its own retention policy unless the plan has zero retention.
 - **Claude** receives only the level, topic, focus sound and dialect, never children's names or reads.
-- **Deletion:** deleting a child deletes all of that child's reads, and deleting a class deletes everything in it.
+- **Deletion:** deleting a child deletes all of that child's reads and recordings, and deleting a class deletes everything in it.
 
 ## Honest limits
 - The speech models were trained on adults and can quietly "correct" a misread into the real word (it

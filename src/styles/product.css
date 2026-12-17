@@ -121,3 +121,5 @@ button.pill{cursor:pointer}
   .modal .sheet{box-shadow:none;width:100%;padding:0}
   .lcard{border-color:#000}
 }
+.recbox{margin-top:12px;padding:12px 14px;border-radius:16px;background:var(--mint-soft)}
+.recbox .sub svg,.chipbtn svg{width:16px;height:16px;vertical-align:-3px}
