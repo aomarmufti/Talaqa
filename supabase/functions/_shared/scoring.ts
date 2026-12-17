@@ -139,7 +139,8 @@ export const canon = (w: string): string => noAl(w).replace(/ء/g, "").replace(/
  * Every way a recogniser writes a word that was read right. It writes what it hears, without harakat,
  * so one reading comes back spelt several ways: a tanween as a written ن (سالمن) or without its alif
  * (برتقال for بُرْتُقَالًا), a final short vowel heard long (جدهي for جَدِّهِ, الحليبة for الْحَلِيبَ),
- * the ى said as ا (رأا for رَأَى), a ة said as ت.
+ * the ى said as ا (رأا for رَأَى), a ة said as ت, and a short vowel inside the word heard long, as it is
+ * when a child reads slowly (جديه for جَدِّهِ), one at a time.
  */
 export function readings(disp: string): Set<string> {
   const w = disp.normalize("NFKC").replace(INVISIBLE, "").replace(PUNCT, "").replace(/[\u0652\u0670\u06E1]+$/, "");
@@ -155,6 +156,11 @@ export function readings(disp: string): Set<string> {
   if (end) for (const v of end === "\u064E" ? ["ا", "ه"] : end === "\u064F" ? ["و"] : ["ي"]) out.add(n + v);
   if (/ى$/.test(w.replace(/\p{M}+$/u, ""))) out.add(n.slice(0, -1) + "ا");
   if (/ة$/.test(w.replace(/\p{M}+$/u, ""))) out.add(n.slice(0, -1) + "ت");
+  const parts = [...w.matchAll(/\P{M}\p{M}*/gu)].map((m) => m[0]);
+  parts.slice(0, -1).forEach((p, i) => {
+    const v = p.match(/[\u064E-\u0650]/)?.[0];
+    if (v) out.add(norm([...parts.slice(0, i + 1), v === "\u064E" ? "ا" : v === "\u064F" ? "و" : "ي", ...parts.slice(i + 1)].join("")));
+  });
   for (const x of [...out]) out.add(canon(x));
   return out;
 }
@@ -348,8 +354,17 @@ export function classify(target: string, heard: string | undefined): Classificat
   return { cat: "other" };
 }
 
-/** Scores a finished read. `seconds` is the time spent reading. */
-export function scoreOps(tokens: Token[], ops: Op[], seconds: number): ReadScore {
+/**
+ * Scores a finished read. `seconds` is the time spent reading.
+ *
+ * `alsoRight` holds the words the page showed green during the read: heard right by either of its two
+ * listeners (see CloudOptions.booster in src/lib/cloud.ts), at any moment. A word marked wrong or skipped
+ * that is among them counts as right, as the child saw it. Two listeners on one microphone seldom
+ * mishear the same word: in a recorded read of the market story the first heard رَأَى سَالِمٌ as
+ * "واسألي من" and وَخُبْزًا سَاخِنًا as "وأخذ تسخين" while the second heard both right. A false red costs
+ * a child more than a slip let through.
+ */
+export function scoreOps(tokens: Token[], ops: Op[], seconds: number, alsoRight?: Set<number>): ReadScore {
   const secs = Math.max(1, seconds);
   let reached = 0, correct = 0;
   const errors: ReadError[] = [];
@@ -362,7 +377,7 @@ export function scoreOps(tokens: Token[], ops: Op[], seconds: number): ReadScore
     }
     if (o.type === "nr") continue;
     reached++;
-    if (o.type === "ok") correct++;
+    if (o.type === "ok" || alsoRight?.has(o.k)) correct++;
     else if (o.type === "sub") errors.push({ k: o.k, ref: o.ref.disp.replace(PUNCT, ""), said: o.hyp, ...classify(o.ref.n, o.hyp) });
     else errors.push({ k: o.k, ref: o.ref.disp.replace(PUNCT, ""), ...classify(o.ref.n, undefined) });
   }
@@ -379,9 +394,9 @@ export function scoreOps(tokens: Token[], ops: Op[], seconds: number): ReadScore
   };
 }
 
-export function scoreRead(passage: string, transcript: string, seconds: number): ReadScore {
+export function scoreRead(passage: string, transcript: string, seconds: number, alsoRight?: Iterable<number>): ReadScore {
   const tokens = tokenizePassage(passage);
-  return scoreOps(tokens, align(tokens, tokenizeTranscript(transcript)), seconds);
+  return scoreOps(tokens, align(tokens, tokenizeTranscript(transcript)), seconds, alsoRight && new Set(alsoRight));
 }
 
 /** Running-record accuracy bands. */

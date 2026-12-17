@@ -20,7 +20,7 @@ import {
 import { $, bidi, esc, reduced, store, toast, wait } from "../lib/util.ts";
 import { DEMO_BOOKS, DEMO_KID, type DemoBook } from "./demo-data.ts";
 import { buildSimScript, passageSegments, practiceSegments, simSegments, type SimEvent } from "./sim.ts";
-import { boostStates, finalStates, fmtTime, keepMarks, liveStates, wordsHtml, wordTimes, type WordState } from "./words.ts";
+import { boostStates, finalStates, fmtTime, keepGreen, keepMarks, liveStates, wordsHtml, wordTimes, type WordState } from "./words.ts";
 import { closeModal, openModal } from "./ui.ts";
 import { micErrorDetail } from "../lib/mic.ts";
 import { armTake, dropTake, endTake, freeTake, takeFailedWithBrowser, takeOwnStream, takeRecording, type Take } from "../lib/take.ts";
@@ -33,6 +33,8 @@ interface Result {
   book: ShelfBook;
   save: SaveState;
   transcript: string;
+  /** Words shown green during the read, which count as right (see keepGreen). */
+  green: number[];
   /** The stored read, once saved. */
   readId?: string;
   quiz?: QuizRun;
@@ -68,6 +70,8 @@ interface Session {
   memo: Set<string>;
   /** What each word last showed in this read (see keepMarks). */
   shown: WordState[];
+  /** Words shown green at any moment of this read (see keepGreen). */
+  green: Set<number>;
   /** The reader's voice is on the line right now (cloud listener only). */
   voice?: boolean;
   ending?: boolean;
@@ -404,7 +408,7 @@ function animateBars(on: boolean): void {
 function startSession(mode: Session["mode"]): void {
   stopSession(true);
   stopListen();
-  session = { mode, finalText: "", interim: "", t0: performance.now(), simTime: 0, timeouts: [], rec: null, memo: new Set(), shown: [], seen: [] };
+  session = { mode, finalText: "", interim: "", t0: performance.now(), simTime: 0, timeouts: [], rec: null, memo: new Set(), shown: [], green: new Set(), seen: [] };
   clearResult();
   if (mode === "live") armTake();
   setScreen("read");
@@ -430,7 +434,7 @@ function onTranscript(): void {
   if (session.lastRead?.key !== key) session.lastRead = { key, st: hyp.length ? liveStates(R.tokens, align(R.tokens, hyp), tent, session.memo) : null };
   let st = session.lastRead.st;
   if (session.boostText) st = boostStates(st ?? R.tokens.map(() => ({ cls: "" })), align(R.tokens, tokenizeTranscript(session.boostText)));
-  if (st) renderWords(keepMarks(session.shown, st));
+  if (st) renderWords(keepMarks(session.shown, keepGreen(session.green, st)));
 }
 
 function stopSession(silent: boolean): void {
@@ -445,7 +449,7 @@ function stopSession(silent: boolean): void {
   session = null;
   animateBars(false);
   if (silent || !R || !R.book) { dropTake(); return; }
-  const score = scoreOps(R.tokens, align(R.tokens, tokenizeTranscript(text)), secs);
+  const score = scoreOps(R.tokens, align(R.tokens, tokenizeTranscript(text)), secs, s.green);
   if (!score.reached) {
     dropTake();
     // Nothing heard while a recording shared the microphone with the browser's recogniser: don't record with it again here.
@@ -454,7 +458,7 @@ function stopSession(silent: boolean): void {
     setScreen("read");
     return;
   }
-  const res: Result = { score, prev: null, book: R.book, save: R.mode === "demo" ? "demo" : "saving", transcript: text };
+  const res: Result = { score, prev: null, book: R.book, save: R.mode === "demo" ? "demo" : "saving", transcript: text, green: [...s.green] };
   if (s.mode === "live") res.saidAt = saidAt(s, R.tokens, text);
   R.result = res;
   if (R.mode === "demo") res.prev = 42;
@@ -482,7 +486,7 @@ async function saveRead(res: Result): Promise<void> {
   if (res.quiz?.done && res.quiz.save === "failed") res.quiz.save = "saving";
   updateSaveStatus();
   try {
-    const out = await studentApi.submit(res.book.id, res.transcript, res.score.seconds);
+    const out = await studentApi.submit(res.book.id, res.transcript, res.score.seconds, res.green);
     res.score = out.read;
     res.readId = out.read.id;
     res.prev = out.prev_wcpm;

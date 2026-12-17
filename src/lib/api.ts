@@ -241,8 +241,9 @@ export const studentApi = {
   login: (code: string, student_id: string, pin: string) => callFunction<{ token: string }>("student", { action: "login", code, student_id, pin }),
   kiosk: async (student_id: string) => callFunction<{ token: string }>("student", { action: "kiosk", student_id }, await teacherHeaders()),
   me: () => callFunction<StudentHome>("student", { action: "me", tz: Intl.DateTimeFormat().resolvedOptions().timeZone }, { "x-student-token": studentToken.get() ?? "" }),
-  submit: (passage_id: string, transcript: string, seconds: number) =>
-    callFunction<SubmitResult>("student", { action: "submit", passage_id, transcript, seconds }, { "x-student-token": studentToken.get() ?? "" }),
+  /** `green`: the words shown green during the read, which count as right (see scoreOps). */
+  submit: (passage_id: string, transcript: string, seconds: number, green: number[] = []) =>
+    callFunction<SubmitResult>("student", { action: "submit", passage_id, transcript, seconds, green }, { "x-student-token": studentToken.get() ?? "" }),
   answers: (read_id: string, answers: Tried[]) =>
     callFunction<{ right: number; total: number; already: boolean }>("student", { action: "answers", read_id, answers }, { "x-student-token": studentToken.get() ?? "" }),
   logout: () => callFunction<{ ok: boolean }>("student", { action: "logout" }, { "x-student-token": studentToken.get() ?? "" }),

@@ -113,7 +113,8 @@ export interface CloudListener extends EarsListener {
 
 export interface CloudOptions {
   /**
-   * A second line on the same read, only to show words sooner. ElevenLabs sends a phrase's words about
+   * A second line on the same read, to show words sooner, and a second opinion: a word it hears right
+   * stays green and counts as right (keepGreen in src/app/words.ts), though it never marks a word red. ElevenLabs sends a phrase's words about
    * once a second, so a word waits up to a second to show. A second line, started a moment later and
    * left to close its own phrases, sends its words between the first line's: measured, a word shows
    * about 0.4 s after it is said in place of 0.55 s, and 0.8 s at worst in place of 1.05 s. It never

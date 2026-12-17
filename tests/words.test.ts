@@ -22,10 +22,10 @@ const base = (cls: string) => cls.replace(/\s*\bcur\b/, "").trim();
 function frames(book: (typeof DEMO_BOOKS)[number]): string[][] {
   const toks = tokenizePassage(book.body);
   const { evts } = buildSimScript(book, toks);
-  const memo = new Set<string>(), shown: { cls: string }[] = [];
+  const memo = new Set<string>(), shown: { cls: string }[] = [], green = new Set<number>();
   return evts.map((_, k) => {
     const hyp = tokenizeTranscript(evts.slice(0, k + 1).map((e) => e.w).join(" "));
-    return W.keepMarks(shown, W.liveStates(toks, align(toks, hyp), Infinity, memo)).map((s) => base(s.cls));
+    return W.keepMarks(shown, W.keepGreen(green, W.liveStates(toks, align(toks, hyp), Infinity, memo))).map((s) => base(s.cls));
   });
 }
 
@@ -142,15 +142,46 @@ describe("a second listener", () => {
     expect(st.map((s) => base(s.cls)).lastIndexOf("done ok")).toBe(4);
   });
 
-  it("leaves the first listener's red marks and skips alone", () => {
+  it("turns a word green that the first listener misheard or missed, when it heard the word right", () => {
     const st = boost(live("ذهب سالم مع جده إلى السوء صباح"), "ذهب سالم مع جده إلى السوق صباح");
-    expect(base(st[5].cls)).toBe("done bad");
+    expect(base(st[5].cls)).toBe("done ok");
+    expect(st[5].tip).toBeUndefined();
     const sk = boost(live("ذهب سالم جده إلى"), "ذهب سالم مع جده إلى");
-    expect(base(sk[2].cls)).toBe("done omit");
+    expect(base(sk[2].cls)).toBe("done ok");
+  });
+
+  it("leaves a red mark alone when it heard the word wrong too", () => {
+    const st = boost(live("ذهب سالم مع جده إلى السوء صباح"), "ذهب سالم مع جده إلى الثوب صباح");
+    expect(base(st[5].cls)).toBe("done bad");
   });
 
   it("never marks a word red itself", () => {
     const st = boost(live("ذهب سالم"), "ذهب سالم معا جده");
     expect(st.some((s) => /\b(bad|omit)\b/.test(s.cls))).toBe(false);
+  });
+});
+
+describe("a word once green", () => {
+  const toks = tokenizePassage("رَأَى سَالِمٌ الْخُضَارَ وَالْفَوَاكِهَ بِأَلْوَانٍ جَمِيلَةٍ. اشْتَرَى جَدُّهُ طَمَاطِمَ حَمْرَاءَ وَبُرْتُقَالًا وَخُبْزًا سَاخِنًا.");
+  const live = (heard: string) => W.liveStates(toks, align(toks, tokenizeTranscript(heard)));
+
+  // From a recorded read: the second listener heard each word right and turned it green; the first
+  // listener's phrase came back later as "واسألي من الخضارة والفواكه في ألوان جميلة اشتراك جدة طماطم
+  // حمراء والبرتقال وأخذ تسخين", which turned those words red.
+  it("stays green when a listener later hears it wrong", () => {
+    const green = new Set<number>(), shown: { cls: string }[] = [];
+    const show = (st: ReturnType<Words["liveStates"]>) => W.keepMarks(shown, W.keepGreen(green, st)).map((s) => base(s.cls));
+    show(live("رأى سالم الخضار والفواكه بألوان جميلة"));
+    show(live("رأى سالم الخضار والفواكه بألوان جميلة اشترى جده طماطم حمراء وبرتقالا وخبزا ساخنا"));
+    const end = show(live("واسألي من الخضارة والفواكه في ألوان جميلة اشتراك جدة طماطم حمراء والبرتقال وأخذ تسخين"));
+    expect(end.every((c) => c === "done ok")).toBe(true);
+    expect([...green].sort((a, b) => a - b)).toEqual(toks.map((_, k) => k));
+  });
+
+  it("does not turn a word green that no listener heard right", () => {
+    const green = new Set<number>();
+    const st = W.keepGreen(green, live("رأى سالم الخضار والفواكه في ألوان"));
+    expect(base(st[4].cls)).toBe("done bad");
+    expect(green.has(4)).toBe(false);
   });
 });

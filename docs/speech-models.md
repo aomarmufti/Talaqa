@@ -72,8 +72,11 @@ child, 40 for a demo visitor, and 300 demo passes a day in all), and each sessio
 A read opens two sessions on the same microphone, the second just after the first, and so uses two
 passes. The service sends its running guess about once a second, and two sessions out of step shorten the wait: in replays
 of recorded reads, words read right turned green a median of 0.35 s after they were said (p90 0.75 s), against 0.5 s
-(p90 1 s) with one session. The second session only turns words green (`boostStates` in `src/app/words.ts`); the first
-decides every red mark and the score, and if the second fails the read carries on without it.
+(p90 1 s) with one session. Only the first session marks words red. A word either session heard right turns green
+(`boostStates` in `src/app/words.ts`) and stays green, and the score counts it right (`keepGreen`, and `scoreOps` in
+`supabase/functions/_shared/scoring.ts`). Two sessions seldom mishear the same word: in a recorded read of the market
+story the first heard رَأَى سَالِمٌ as "واسألي من" and وَخُبْزًا سَاخِنًا as "وأخذ تسخين" while the second heard both
+right, and the words went from green to red. If the second session fails, the read carries on without it.
 If the backend has no ElevenLabs key, Talaqa goes straight to the on-device listener. If the service fails during a
 read, it says so and switches for the next five minutes.
 
