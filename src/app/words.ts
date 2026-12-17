@@ -1,5 +1,5 @@
 import type { Op, ReadError, Token } from "../../supabase/functions/_shared/scoring.ts";
-import { norm, stripDiacritics } from "../../supabase/functions/_shared/scoring.ts";
+import { align, classify, norm, stripDiacritics, tokenizeTranscript } from "../../supabase/functions/_shared/scoring.ts";
 import { L } from "../lib/i18n.ts";
 import { esc } from "../lib/util.ts";
 
@@ -99,6 +99,15 @@ export function keepGreen(heard: Set<number>, next: WordState[]): WordState[] {
 }
 
 /**
+ * Live colours from a listener that hears Arabic poorly (the browser's own recogniser, the on-device
+ * model): words heard right turn green, but none turns red while the child reads. Such a listener
+ * mishears a word read right as often as not, and the check after the read decides what was wrong.
+ */
+export function greenOnly(st: WordState[]): WordState[] {
+  return st.map((s) => (/\b(bad|omit)\b/.test(s.cls) ? { cls: /\bcur\b/.test(s.cls) ? "cur" : "" } : s));
+}
+
+/**
  * Live colours never step back to blank: a word that has been marked keeps its mark until it is
  * marked again (red to green after a self-correction, say), so it doesn't vanish and come back while
  * the listener is still unsure. `shown` is what each word last showed, and is updated in place.
@@ -164,3 +173,39 @@ export function wordTimes(n: number, timed: Timed[] | null, seen: number[]): ([n
 }
 
 export const fmtTime = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
+
+/**
+ * The words the check may count as right, against what the live listener heard. The full model hears
+ * a whole read better, but it writes the word it expects: given a recording with الشُّوقِ read for السُّوقِ,
+ * it wrote السوق where the cloud listener wrote الشوق. So where the cloud listener heard a word as one
+ * letter swapped for another (a dialect sound, a heavy or light letter, the dots), that slip stands. It
+ * may still rescue a word the cloud listener lost, cut off or heard garbled. The other listeners hear
+ * Arabic letters too poorly for their swaps to stand against it (`trustLive` false).
+ */
+const SWAPS = new Set(["dialect", "emphatic", "dots"]);
+export function checkCanClear(ops: Op[], checkRight: Set<number>, trustLive: boolean): Set<number> {
+  if (!trustLive) return checkRight;
+  const out = new Set(checkRight);
+  for (const o of ops) if (o.type === "sub" && out.has(o.k) && SWAPS.has(classify(o.ref.n, o.hyp).cat)) out.delete(o.k);
+  return out;
+}
+
+/**
+ * What the full speech-to-text model heard in the recording of a read (the listen function's check):
+ * the words of the story it heard read right, and when each word it heard was said (ms, on the same
+ * clock as the recording's `at`), for playing a word back.
+ */
+export function checkedRead(tokens: Token[], words: Timed[], at: number): { right: Set<number>; said: ([number, number] | null)[] } {
+  const timed = words.map((x) => ({ w: x.w, s: at + x.s * 1000, e: at + x.e * 1000 }));
+  const hyp = tokenizeTranscript(timed.map((x) => x.w).join(" "));
+  const times = wordTimes(hyp.length, timed, []);
+  const right = new Set<number>(), said: ([number, number] | null)[] = tokens.map(() => null);
+  if (!hyp.length) return { right, said };
+  for (const o of align(tokens, hyp)) {
+    if (o.type !== "ok" && o.type !== "sub") continue;
+    if (o.type === "ok") right.add(o.k);
+    const a = times[o.h0 ?? o.hi], b = times[o.hi];
+    if (a && b) said[o.k] = [a[0], b[1]];
+  }
+  return { right, said };
+}

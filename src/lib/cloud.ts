@@ -22,10 +22,9 @@ const PARAMS = {
 };
 // Talaqa never closes a phrase itself while the child reads: only the service does, at half a second of
 // quiet. It used to close a phrase once it had run 3 seconds, at the next short gap between words, so
-// that words came back sooner. Closed mid-sentence, the listener heard worse: in a recorded read where
-// every word was right, this line heard رَأَى سَالِمٌ as "واسألي من" and وَخُبْزًا سَاخِنًا as "وأخذ تسخين",
-// while a second line on the same microphone that let the service close its own phrases heard them right.
-// The second line (see CloudOptions.booster) now shows words sooner instead.
+// that words came back sooner. Closed there, a word could be cut in two: replaying a recorded read
+// through the service, a phrase closed mid-word came back as "طماطم حمراء لـ-", where a line left to
+// close its own phrases heard every word whole. The second line (see CloudOptions.booster) shows words sooner instead.
 // Each word's start and end in the audio, so the result page can play back how each word was read.
 const STAMPS_OFF = "talaqa_stt_no_stamps";
 const CHUNK = 1600; // 100 ms of audio per message
@@ -41,7 +40,10 @@ export interface TimedWord { w: string; s: number; e: number }
 export type CloudFailure = "not_configured" | "unavailable";
 
 let off = false; // this backend has no cloud listener
-let restUntil = 0; // after a failure, use the on-device listener for a few minutes
+// After the account's key is refused or out of credit, use another listener for half an hour. Any
+// other failure ends only that read: the next read tries the cloud again, as the other listeners hear
+// Arabic far worse (in a recorded read, the browser's own recogniser marked 11 of 41 words read right as wrong).
+let restUntil = 0;
 // Passes fetched ahead: one for each of a read's two lines (see listenCloud's booster).
 const WANT = 2;
 let passes: { token: string; at: number; student: boolean }[] = [];
@@ -97,6 +99,8 @@ const FATAL = new Set([
   "error", "auth_error", "quota_exceeded", "rate_limited", "resource_exhausted", "queue_overflow",
   "session_time_limit_exceeded", "transcriber_error", "input_error", "invalid_request", "chunk_size_exceeded", "unaccepted_terms",
 ]);
+// Of those, the ones that mean the request itself was refused (see connect's retry).
+const REFUSED = new Set(["invalid_request", "input_error"]);
 // Of those, the ones that won't clear up in a few minutes: the account is out of credit or the key is refused.
 const ACCOUNT = new Set(["auth_error", "quota_exceeded", "unaccepted_terms"]);
 
@@ -195,7 +199,7 @@ export async function listenCloud(
     failed = true;
     live = false;
     clearInterval(pump);
-    if (why === "unavailable" && !opts.booster) restUntil = Date.now() + (account ? 30 : 5) * 60_000;
+    if (why === "unavailable" && !opts.booster && account) restUntil = Date.now() + 30 * 60_000;
     console.warn(`[talaqa] cloud ${opts.booster ? "booster" : "listener"} stopped:`, why, account ? "(account)" : "");
     mic?.release();
     try { ws?.close(); } catch { /* closed */ }
@@ -260,11 +264,12 @@ export async function listenCloud(
     if (stamps) q.set("include_timestamps", "true");
     const sock = new WebSocket(`${WS}?${q}`);
     ws = sock;
-    // Asked for word times and turned away before the session started: this service doesn't take them.
-    // Remember that, and open the line again without them.
+    // Asked for word times and the request itself refused before the session started: this service
+    // doesn't take them. Remember that, and open the line again without them. Only for a refused request:
+    // a busy service (rate_limited), a key or credit problem, or a dropped line say nothing about word times.
     let retried = false;
-    const retry = () => {
-      if (!stamps || started || retried || !live) return false;
+    const retry = (type: string) => {
+      if (!stamps || started || retried || !live || !REFUSED.has(type)) return false;
       retried = true;
       try { localStorage.setItem(STAMPS_OFF, String(Date.now())); } catch { /* private mode */ }
       console.warn("[talaqa] cloud listener: no word times on this service");
@@ -302,12 +307,12 @@ export async function listenCloud(
         done?.();
       } else if (type === "insufficient_audio_activity") done?.(); // nothing left to transcribe
       else if (FATAL.has(type)) {
-        if (retry()) return;
+        if (retry(type)) return;
         console.warn("[talaqa] cloud listener:", type, (m as { error?: string }).error ?? "");
         fail("unavailable", ACCOUNT.has(type));
       }
     };
-    sock.onclose = () => { clearTimeout(opening); if (retry()) return; if (live) fail("unavailable"); else done?.(); };
+    sock.onclose = () => { clearTimeout(opening); if (live) fail("unavailable"); else done?.(); };
   };
   connect(got.t, !opts.booster && !stampsOff()); // the booster's words are never played back
 

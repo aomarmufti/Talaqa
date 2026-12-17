@@ -87,7 +87,7 @@ async function submit(db: SupabaseClient, s: StudentRow, body: Record<string, un
   const passageId = str(body.passage_id, 64);
   const transcript = str(body.transcript, 20000);
   const seconds = Math.min(1800, Math.max(1, Number(body.seconds) || 0));
-  // The words the page showed green during the read (heard right by either listener): they count as right.
+  // Words heard right: shown green during the read, or heard right by the full model checking the recording.
   const green = Array.isArray(body.green) ? body.green.filter((k): k is number => Number.isInteger(k) && k >= 0 && k < 5000).slice(0, 5000) : [];
   const { data: p, error } = await db
     .from("passages")

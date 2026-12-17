@@ -216,7 +216,7 @@ describe("words shown green during the read", () => {
   it("count as right, though the first listener heard them wrong", () => {
     const alone = scoreRead(STORY, HEARD, 30);
     expect(alone.errors.map((e) => e.ref)).toEqual(["رَأَى", "سَالِمٌ", "بِأَلْوَانٍ", "اشْتَرَى", "وَخُبْزًا", "سَاخِنًا"]);
-    // The second listener heard words 9, 10, 13, 15, 20 and 21 right, and the page showed them green.
+    // Words 9, 10, 13, 15, 20 and 21 were heard right some other way (shown green, or by the check).
     const both = scoreRead(STORY, HEARD, 30, [9, 10, 13, 15, 20, 21]);
     expect(both.errors).toEqual([]);
     expect(both.correct).toBe(both.reached);
@@ -224,10 +224,11 @@ describe("words shown green during the read", () => {
     expect(one.errors.map((e) => e.ref)).toEqual(["بِأَلْوَانٍ", "اشْتَرَى", "وَخُبْزًا", "سَاخِنًا"]);
   });
 
-  it("never add words the reader did not reach", () => {
+  it("count as read where the listener lost the end of the read", () => {
     const r = scoreRead(STORY, "ذهب سالم مع جده", 5, [20, 21]);
-    expect(r.reached).toBe(4);
-    expect(r.correct).toBe(4);
+    expect(r.reached).toBe(6);
+    expect(r.correct).toBe(6);
+    expect(r.errors).toEqual([]);
   });
 });
 

@@ -64,22 +64,43 @@ everyday words into Quranic-sounding ones: it heard منطقياً and wrote ل�
 realtime speech-to-text (Scribe v2 Realtime, Arabic: its fastest model, about 150 ms by ElevenLabs' figures; Scribe
 v3 Live is tuned for accuracy and publishes no latency). It sends back the phrase in progress as it is spoken, and
 locks a phrase in after half a second of quiet. Talaqa never closes a phrase itself while the child reads. It used to
-close one once it had run 3 seconds, at the next short gap between words, to get words back sooner; but closed
-mid-sentence, the listener heard worse (in a recorded read where every word was right, رَأَى سَالِمٌ came back as
-"واسألي من"), and the second session below now shows words sooner instead. A word skipped mid-phrase is marked once the reader has read two words after it. While a voice is heard, the browser underlines the next word straight
+close one once it had run 3 seconds, at the next short gap between words, to get words back sooner; but closed there,
+a word could be cut in two (in a replay of a recorded read, "طماطم حمراء لـ-"), and the second session below now
+shows words sooner instead. A word skipped mid-phrase is marked once the reader has read two words after it. While a voice is heard, the browser underlines the next word straight
 away, so the page reacts before any words come back. The browser gets single-use passes from the `listen` Edge Function;
-the ElevenLabs key never leaves the server. Each caller has an hourly number of passes (60 for a teacher, 30 for a
-child, 40 for a demo visitor, and 300 demo passes a day in all), and each session closes after 5 minutes.
+the ElevenLabs key never leaves the server. Each caller has an hourly number of passes and checks (90 for a teacher,
+45 for a child, 60 for a demo visitor, and 450 a day for all demo visitors), and each session closes after 5 minutes.
 A read opens two sessions on the same microphone, the second just after the first, and so uses two
 passes. The service sends its running guess about once a second, and two sessions out of step shorten the wait: in replays
 of recorded reads, words read right turned green a median of 0.35 s after they were said (p90 0.75 s), against 0.5 s
 (p90 1 s) with one session. Only the first session marks words red. A word either session heard right turns green
 (`boostStates` in `src/app/words.ts`) and stays green, and the score counts it right (`keepGreen`, and `scoreOps` in
-`supabase/functions/_shared/scoring.ts`). Two sessions seldom mishear the same word: in a recorded read of the market
-story the first heard رَأَى سَالِمٌ as "واسألي من" and وَخُبْزًا سَاخِنًا as "وأخذ تسخين" while the second heard both
-right, and the words went from green to red. If the second session fails, the read carries on without it.
-If the backend has no ElevenLabs key, Talaqa goes straight to the on-device listener. If the service fails during a
-read, it says so and switches for the next five minutes.
+`supabase/functions/_shared/scoring.ts`). If the second session fails, the read carries on without it.
+If the backend has no ElevenLabs key, Talaqa goes straight to the on-device listener. If the service fails before a
+word is heard, Talaqa tries once more, then uses another listener for that read only, and says so. Only a refused key
+or an account out of credit keeps the cloud off, for half an hour. The line above the dock says which listener hears
+the read ("Talaqa heard · ElevenLabs").
+
+**The check after the read.** When the child finishes, the recording of the read (`src/lib/take.ts`) goes to the
+`listen` function's `check`, which has ElevenLabs' full model (Scribe v2, not the realtime one) hear it whole, in about
+a second. The result shows once it is back (at most 8 s). A word the full model heard right is not marked wrong
+(`checkedRead` in `src/app/words.ts`), and its times in the recording are used to play the word back. The live
+listeners hear a few words at a time; the full model hears each word with the whole sentence around it. In a recorded
+read of the market story, read without a slip, the browser's own recogniser (the last fallback) heard رَأَى سَالِمٌ as
+"واسألي من" and وَخُبْزًا سَاخِنًا as "وأخذ تسخين", and marked 11 of 41 words wrong; the full model heard all 41 right.
+The check only ever takes a red mark away, and not every one (`checkCanClear`). The full model writes the word it
+expects: in a synthetic read of the story with five slips, it wrote السوق for الشُّوقِ, where the cloud listener wrote
+الشوق (it caught the other slips: تماتما, the skipped حمراء, كتبت). So where the cloud listener heard a word as one
+letter swapped for another (a dialect sound, a heavy or light letter, the dots), that mark stands; the check still
+clears a word the cloud listener lost, cut off or heard garbled. A listener that hears Arabic poorly (the browser's
+recogniser, the on-device model) turns words green while the child reads but never red, and the check overrules all
+its marks: behind it, a letter swap the full model smooths over goes unmarked.
+
+The service turns a line away with `rate_limited` when the account has about nine sessions open at once (measured: 8
+at once all opened, at 14, 5 were refused). A read uses two, so about four children can read through the cloud at the
+same moment; the others get the browser's listener for that read. Talaqa waits a moment and tries once more first.
+Only a refused request (`invalid_request`, `input_error`) before a session starts is taken to mean the service won't
+send word times.
 
 **Fallback: on the device** (`src/lib/ears.ts`), with Moonshine tiny Arabic:
 
