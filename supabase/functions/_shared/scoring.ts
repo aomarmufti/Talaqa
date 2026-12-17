@@ -159,11 +159,21 @@ export function readings(disp: string): Set<string> {
   return out;
 }
 
-/** Two words of the story run together into one heard word (يوم الجمعة → يومالجمعه). */
-function joined(a: Token, b: Token, h: string): boolean {
-  if (h.length < 4) return false;
-  for (let x = 2; x <= h.length - 2; x++) if (matches(a, h.slice(0, x)) && matches(b, h.slice(x))) return true;
-  return false;
+// The consonants of a word: what is left when the listener's guesses at vowels, hamza, tanween and
+// ending are taken away.
+const bones = (w: string) => canon(w).replace(/[اويىهنةء]/g, "");
+
+/**
+ * Words of the story said as one, as connected speech runs them (سَالِمٌ مَعَ → sālimum-maʿa,
+ * إِلَى السُّوقِ → ilas-sūq), and written as one word: the same consonants, give or take one.
+ * Never when the heard word is one of them on its own: then the others were skipped.
+ */
+function runTogether(words: Token[], h: string): boolean {
+  if (h.length < 4 || words.some((w) => matches(w, h))) return false;
+  if (words.length === 2) for (let x = 2; x <= h.length - 2; x++) if (matches(words[0], h.slice(0, x)) && matches(words[1], h.slice(x))) return true;
+  const want = words.map((w) => bones(w.n)).join("").replace(/(.)\1+/g, "$1"), got = bones(h);
+  if (want.length < 3 || got.length < want.length) return false;
+  return lev(want, got) <= (want.length >= 4 ? 1 : 0);
 }
 
 /** The heard word is this word of the story, read right. */
@@ -219,7 +229,7 @@ export function tokenizeTranscript(text: string): string[] {
 export function align(ref: Token[], hyp: string[]): Op[] {
   const n = ref.length, m = hyp.length;
   const D = Array.from({ length: n + 1 }, () => new Float64Array(m + 1));
-  // 0 diag, 1 ref skipped, 2 extra hyp, 3 one word heard in two pieces, 4 two words heard as one.
+  // 0 diag, 1 ref skipped, 2 extra hyp, 3 one word heard in two pieces, 4 / 5 two / three words heard as one.
   const B = Array.from({ length: n + 1 }, () => new Int8Array(m + 1));
   for (let i = 1; i <= n; i++) { D[i][0] = i; B[i][0] = 1; }
   for (let j = 1; j <= m; j++) { D[0][j] = j * 0.9; B[0][j] = 2; }
@@ -234,7 +244,8 @@ export function align(ref: Token[], hyp: string[]): Op[] {
       if (D[i - 1][j] + 1 < best) { best = D[i - 1][j] + 1; b = 1; }
       if (D[i][j - 1] + 0.9 < best) { best = D[i][j - 1] + 0.9; b = 2; }
       if (c && j > 1 && D[i - 1][j - 2] + SPLIT < best && matches(t, hyp[j - 2] + h)) { best = D[i - 1][j - 2] + SPLIT; b = 3; }
-      if (c && i > 1 && D[i - 2][j - 1] + SPLIT < best && joined(ref[i - 2], t, h)) { best = D[i - 2][j - 1] + SPLIT; b = 4; }
+      if (c && i > 1 && D[i - 2][j - 1] + SPLIT < best && runTogether([ref[i - 2], t], h)) { best = D[i - 2][j - 1] + SPLIT; b = 4; }
+      if (c && i > 2 && D[i - 3][j - 1] + 2 * SPLIT < best && runTogether([ref[i - 3], ref[i - 2], t], h)) { best = D[i - 3][j - 1] + 2 * SPLIT; b = 5; }
       D[i][j] = best;
       B[i][j] = b;
     }
@@ -254,10 +265,9 @@ export function align(ref: Token[], hyp: string[]): Op[] {
     } else if (b === 3) {
       ops.push({ type: "ok", ref: ref[i - 1], k: i - 1, hyp: hyp[j - 2] + hyp[j - 1], hi: j - 1, h0: j - 2 });
       i--; j -= 2;
-    } else if (b === 4) {
-      ops.push({ type: "ok", ref: ref[i - 1], k: i - 1, hyp: hyp[j - 1], hi: j - 1 });
-      ops.push({ type: "ok", ref: ref[i - 2], k: i - 2, hyp: hyp[j - 1], hi: j - 1 });
-      i -= 2; j--;
+    } else if (b === 4 || b === 5) {
+      for (let x = 1; x <= b - 2; x++) ops.push({ type: "ok", ref: ref[i - x], k: i - x, hyp: hyp[j - 1], hi: j - 1 });
+      i -= b - 2; j--;
     } else if (i > 0 && (j === 0 || b === 1)) {
       ops.push({ type: "omit", ref: ref[i - 1], k: i - 1 });
       i--;

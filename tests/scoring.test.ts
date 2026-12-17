@@ -183,6 +183,17 @@ describe("a story read right, however the listener spells it", () => {
     expect(scoreRead("اشْتَرَى بُرْتُقَالًا وَخُبْزًا سَاخِنًا", "اشترى برتقال وخبز ساخن", 5).errors).toEqual([]);
   });
 
+  it("accepts words run together as connected speech runs them", () => {
+    // سَالِمٌ مَعَ جَدِّهِ is said sālimum-maʿa jaddihi, and إِلَى السُّوقِ ilas-sūq.
+    expect(errs(RIGHT.replace("سالم مع", "سالممع"))).toEqual([]);
+    expect(errs(RIGHT.replace("سالم مع جده", "سالممعجده"))).toEqual([]);
+    expect(errs(RIGHT.replace("إلى السوق", "للسوق"))).toEqual([]);
+    expect(errs(RIGHT.replace("إلى السوق", "لسوق"))).toEqual([]);
+    // But a word skipped is still skipped.
+    expect(errs(RIGHT.replace("مع ", ""))).toEqual(["مَعَ←"]);
+    expect(errs(RIGHT.replace("سالم مع", "سالم"))).toEqual(["مَعَ←"]);
+  });
+
   it("ignores sound tags and words in another script", () => {
     expect(errs(RIGHT.replace("الخضار", "[صوت ضحك] الخضار (music) OK"))).toEqual([]);
     expect(tokenizeTranscript("عمري ٨ سنوات")).toEqual(["عمري", "ثماني", "سنوات"]);
