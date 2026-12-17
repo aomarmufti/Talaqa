@@ -77,10 +77,19 @@ export function stripDiacritics(s: string): string {
   return s.replace(DIACRITICS, "");
 }
 
+// Invisible format characters (the Arabic letter mark, right-to-left marks, zero-width joiners, a BOM).
+// Recognisers can put one before or inside a word: the word looks right on screen but no longer matches.
+const INVISIBLE = /\p{Cf}/gu;
+
 /** Lenient normalisation: speech recognisers drop harakat and are inconsistent on hamza seats and ta marbuta. */
 export function norm(w: string): string {
-  return stripDiacritics(w)
+  // NFKC turns presentation forms (ﺫﻫﺐ, ﻻ) back into plain letters.
+  return stripDiacritics(w.normalize("NFKC").replace(INVISIBLE, ""))
     .replace(PUNCT, "")
+    // Persian and Urdu forms of yeh, kaf and heh, which some keyboards and recognisers write.
+    .replace(/[یې]/g, "ي")
+    .replace(/ک/g, "ك")
+    .replace(/[ەہھ]/g, "ه")
     .trim()
     .replace(/[أإآٱ]/g, "ا")
     .replace(/ى/g, "ي")

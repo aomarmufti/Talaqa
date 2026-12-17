@@ -21,6 +21,16 @@ describe("normalisation", () => {
     expect(norm("إِلَى")).toBe("الي");
   });
 
+  it("ignores invisible marks and odd letter forms a recogniser adds, so the word still matches", () => {
+    const ok = (said: string) => scoreRead("ذَهَبَ سَالِمٌ", said, 5).errors;
+    expect(ok("\u061Cذهب سالم")).toEqual([]); // Arabic letter mark
+    expect(ok("\u200Fذهب\u200F سالم")).toEqual([]); // right-to-left marks
+    expect(ok("ذ\u200Cهب سالم")).toEqual([]); // zero-width non-joiner
+    expect(ok("\uFEBB\uFEEB\uFE91 سالم".replace("\uFEBB", "\uFEAB"))).toEqual([]); // presentation forms
+    expect(ok("ذھب سالم")).toEqual([]); // Urdu heh
+    expect(ok("دهب سالم")).toHaveLength(1); // a real slip is still a slip
+  });
+
   it("re-attaches a split conjunction و", () => {
     expect(tokenizeTranscript("و الفواكه")).toEqual(["والفواكه"]);
   });
