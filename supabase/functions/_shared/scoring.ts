@@ -357,12 +357,13 @@ export function classify(target: string, heard: string | undefined): Classificat
 /**
  * Scores a finished read. `seconds` is the time spent reading.
  *
- * `alsoRight` holds the words the page showed green during the read: heard right by either of its two
- * listeners (see CloudOptions.booster in src/lib/cloud.ts), at any moment. A word marked wrong or skipped
- * that is among them counts as right, as the child saw it. Two listeners on one microphone seldom
- * mishear the same word: in a recorded read of the market story the first heard رَأَى سَالِمٌ as
- * "واسألي من" and وَخُبْزًا سَاخِنًا as "وأخذ تسخين" while the second heard both right. A false red costs
- * a child more than a slip let through.
+ * `alsoRight` holds the words heard read right some other way: shown green at any moment of the read
+ * (by either live listener), or heard right when the whole recording was checked afterwards by the full
+ * speech-to-text model (the listen function's check). A word marked wrong, skipped or not reached that
+ * is among them counts as right. Live listeners hear a few words at a time and mishear: in a recorded
+ * read of the market story, read without a slip, the browser's recogniser heard رَأَى سَالِمٌ as
+ * "واسألي من" and وَخُبْزًا سَاخِنًا as "وأخذ تسخين", where the full model heard every word right.
+ * A false red costs a child more than a slip let through.
  */
 export function scoreOps(tokens: Token[], ops: Op[], seconds: number, alsoRight?: Set<number>): ReadScore {
   const secs = Math.max(1, seconds);
@@ -375,7 +376,8 @@ export function scoreOps(tokens: Token[], ops: Op[], seconds: number, alsoRight?
       else if (o.kind === "repetition") repetitions++;
       continue;
     }
-    if (o.type === "nr") continue;
+    // Not reached by the listener, but heard right another way (see alsoRight): read.
+    if (o.type === "nr") { if (alsoRight?.has(o.k)) { reached++; correct++; } continue; }
     reached++;
     if (o.type === "ok" || alsoRight?.has(o.k)) correct++;
     else if (o.type === "sub") errors.push({ k: o.k, ref: o.ref.disp.replace(PUNCT, ""), said: o.hyp, ...classify(o.ref.n, o.hyp) });

@@ -6,7 +6,7 @@ import {
   type ErrorCategory, type ReadError, type ReadScore, type Token,
 } from "../../supabase/functions/_shared/scoring.ts";
 import { checkAnswers, evSentence, quizRight, type Tried } from "../../supabase/functions/_shared/quiz.ts";
-import { ApiError, studentApi, type ShelfBook, type StudentHome } from "../lib/api.ts";
+import { ApiError, listenCheck, studentApi, type ShelfBook, type StudentHome } from "../lib/api.ts";
 import { BUDDIES, buddyById, buddyName, halaVoiced, phrasesOf, PRAISE, QUIZ_END, RETRY, type Buddy } from "../lib/buddies.ts";
 import { cover, I, PAIRS, SYM } from "../lib/content.ts";
 import { ARW, getLang, L } from "../lib/i18n.ts";
@@ -20,7 +20,7 @@ import {
 import { $, bidi, esc, reduced, store, toast, wait } from "../lib/util.ts";
 import { DEMO_BOOKS, DEMO_KID, type DemoBook } from "./demo-data.ts";
 import { buildSimScript, passageSegments, practiceSegments, simSegments, type SimEvent } from "./sim.ts";
-import { boostStates, finalStates, fmtTime, keepGreen, keepMarks, liveStates, wordsHtml, wordTimes, type WordState } from "./words.ts";
+import { boostStates, checkedRead, checkCanClear, finalStates, fmtTime, greenOnly, keepGreen, keepMarks, liveStates, wordsHtml, wordTimes, type WordState } from "./words.ts";
 import { closeModal, openModal } from "./ui.ts";
 import { micErrorDetail } from "../lib/mic.ts";
 import { armTake, dropTake, endTake, freeTake, takeFailedWithBrowser, takeOwnStream, takeRecording, type Take } from "../lib/take.ts";
@@ -33,7 +33,7 @@ interface Result {
   book: ShelfBook;
   save: SaveState;
   transcript: string;
-  /** Words shown green during the read, which count as right (see keepGreen). */
+  /** Words heard read right: shown green during the read (see keepGreen), or heard right by the check. */
   green: number[];
   /** The stored read, once saved. */
   readId?: string;
@@ -47,6 +47,8 @@ interface Result {
   /** Sending that recording to the teacher. */
   send?: "sending" | "sent" | "failed";
   sentUntil?: string;
+  /** The recording was heard whole by the full model, and the score takes it into account. */
+  checked?: boolean;
 }
 /** The questions after a read. Each question gets two tries; only the first counts. */
 interface QuizRun {
@@ -72,6 +74,8 @@ interface Session {
   shown: WordState[];
   /** Words shown green at any moment of this read (see keepGreen). */
   green: Set<number>;
+  /** Which listener hears this read: the cloud (ElevenLabs), the browser's own recogniser, or the on-device model. */
+  ear?: Ear;
   /** The reader's voice is on the line right now (cloud listener only). */
   voice?: boolean;
   ending?: boolean;
@@ -101,6 +105,8 @@ interface ReaderState {
   notice: string | null;
   lastStates: WordState[] | null;
   result: Result | null;
+  /** A finished live read whose recording is being checked (see checkRead), before its result shows. */
+  checking?: Result | null;
   buddy: Buddy;
   /** Answers from an earlier time through, per read: a second go is practice. */
   sentQuiz: Set<Result>;
@@ -233,10 +239,11 @@ function homeHtml(): string {
 
 function readHtml(): string {
   const r = R!, b = r.book!, act = !!session, demo = r.mode === "demo";
-  const label = act
+  const checking = !!r.checking;
+  const label = checking ? L("Checking your reading…", "نتحقّق من قراءتك…") : act
     ? session!.mode === "live" ? L("Listening…", "أستمع…") : L("Hala is reading…", "هالة تقرأ…")
     : demo ? L("Listen to Hala read", "استمع إلى هالة تقرأ") : L("Start reading", "ابدأ القراءة");
-  const sub = act
+  const sub = checking ? L("Listening to the whole read once more", "نستمع إلى القراءة كلها مرة أخرى") : act
     ? L("Tap when you finish", "اضغط عندما تنتهي")
     : demo ? L("A demo reader, reading every word right", "قارئة تجريبية تقرأ كل كلمة بشكل صحيح") : L("Tap, then read the story aloud", "اضغط، ثم اقرأ القصة بصوت عالٍ");
   const orbAct = act ? "stop" : demo ? "sim" : "mic";
@@ -246,10 +253,12 @@ function readHtml(): string {
       ${demo ? `<button class="tg" data-act="sound" aria-pressed="${r.sound}">${L("Sound", "الصوت")}<i></i></button>` : ""}</div></div>
     <div class="page" id="passage" lang="ar"></div>
     ${r.notice ? `<div class="notice">${esc(r.notice)}</div>` : ""}
-    <div class="heard" id="heard"><span class="lbl">${L("Talaqa heard", "سمعت «طلاقة»")}</span><span id="heardTxt">${act ? "" : "…"}</span></div>
+    <div class="heard" id="heard"><span class="lbl">${esc(earLabel(session?.ear))}</span><span id="heardTxt">${act ? "" : "…"}</span></div>
     <div class="dock">
-      ${demo ? `<button class="go ghost" data-act="mic" ${act ? 'disabled style="opacity:.4"' : ""}>${I.mic} ${L("Read it myself", "سأقرأ بنفسي")}</button>` : ""}
-      <button class="orb ${act ? "live" : ""}" id="orb" data-act="${orbAct}" aria-label="${esc(label)}">${act ? I.stop : demo ? I.play : I.mic.replace(/20/g, "34")}</button>
+      ${demo ? `<button class="go ghost" data-act="mic" ${act || checking ? 'disabled style="opacity:.4"' : ""}>${I.mic} ${L("Read it myself", "سأقرأ بنفسي")}</button>` : ""}
+      ${checking
+        ? `<span class="orb" id="orb" role="status" aria-label="${esc(label)}"><span class="spin"></span></span>`
+        : `<button class="orb ${act ? "live" : ""}" id="orb" data-act="${orbAct}" aria-label="${esc(label)}">${act ? I.stop : demo ? I.play : I.mic.replace(/20/g, "34")}</button>`}
       <div class="side"><b id="orbLbl">${label}</b><span>${sub}</span></div>
       <div class="bars" id="bars" aria-hidden="true">${"<i></i>".repeat(12)}</div>
       <span class="timer" id="timer">${act ? fmtTime(elapsed()) : "0:00"}</span>
@@ -263,6 +272,21 @@ function renderWords(states: WordState[] | null): void {
   if (el) el.innerHTML = wordsHtml(R.tokens, states, R.harakat, true);
   showVoice();
 }
+
+type Ear = "cloud" | "browser" | "device";
+/** Says under the passage which listener hears this read, so a poor result can be traced to it. */
+function showEar(my: Session, ear: Ear): void {
+  my.ear = ear;
+  const el = document.querySelector("#heard .lbl");
+  if (el && session === my) el.textContent = earLabel(ear);
+}
+const earLabel = (ear?: Ear) => {
+  const base = L("Talaqa heard", "سمعت «طلاقة»");
+  if (ear === "cloud") return `${base} · ElevenLabs`;
+  if (ear === "browser") return `${base} · ${L("the browser's listener, less accurate", "مستمع المتصفح، أقل دقة")}`;
+  if (ear === "device") return `${base} · ${L("the on-device listener, less accurate", "المستمع على الجهاز، أقل دقة")}`;
+  return base;
+};
 
 /** While the reader's voice is heard, light the word after the last one heard: the word being read now. */
 function showVoice(): void {
@@ -434,7 +458,11 @@ function onTranscript(): void {
   if (session.lastRead?.key !== key) session.lastRead = { key, st: hyp.length ? liveStates(R.tokens, align(R.tokens, hyp), tent, session.memo) : null };
   let st = session.lastRead.st;
   if (session.boostText) st = boostStates(st ?? R.tokens.map(() => ({ cls: "" })), align(R.tokens, tokenizeTranscript(session.boostText)));
-  if (st) renderWords(keepMarks(session.shown, keepGreen(session.green, st)));
+  if (!st) return;
+  st = keepGreen(session.green, st);
+  // Only the cloud listener hears well enough to mark a word red while the child reads.
+  if (session.mode === "live" && session.ear !== "cloud") st = greenOnly(st);
+  renderWords(keepMarks(session.shown, st));
 }
 
 function stopSession(silent: boolean): void {
@@ -459,23 +487,58 @@ function stopSession(silent: boolean): void {
     return;
   }
   const res: Result = { score, prev: null, book: R.book, save: R.mode === "demo" ? "demo" : "saving", transcript: text, green: [...s.green] };
-  if (s.mode === "live") res.saidAt = saidAt(s, R.tokens, text);
-  R.result = res;
   if (R.mode === "demo") res.prev = 42;
-  if (s.mode === "live") void endTake().then((t) => {
-    if (R?.result !== res) return freeTake(t);
+  if (s.mode !== "live") {
+    res.take = null;
+    return showResult(res);
+  }
+  res.saidAt = saidAt(s, R.tokens, text);
+  // The live listeners hear a few words at a time and sometimes mishear. Before the result shows, the
+  // recording of the read is heard whole by the full model, and a word it heard right is not marked wrong.
+  R.checking = res;
+  setScreen("read");
+  void endTake().then(async (t) => {
+    if (R?.checking !== res) return freeTake(t);
     res.take = t;
-    updateTake();
-    if (t) void decodeTake(t).then((b) => { if (R?.result === res) res.takeBuf = b; });
+    if (t) {
+      try {
+        const heard = await Promise.race([
+          listenCheck(R.mode === "student", t.blob, t.ext),
+          new Promise<never>((_, no) => setTimeout(() => no(new Error("timeout")), CHECK_MS)),
+        ]);
+        if (R?.checking !== res) return freeTake(t);
+        const c = checkedRead(R.tokens, heard.words, t.at);
+        const ops = align(R.tokens, tokenizeTranscript(text));
+        const right = new Set([...s.green, ...checkCanClear(ops, c.right, s.ear === "cloud")]);
+        res.score = scoreOps(R.tokens, ops, secs, right);
+        res.green = [...right];
+        res.saidAt = res.saidAt!.map((w, k) => c.said[k] ?? w);
+        res.checked = true;
+      } catch (e) {
+        console.warn("[talaqa] the read couldn't be checked:", e);
+      }
+      if (R?.checking !== res) return freeTake(t);
+      void decodeTake(t).then((b) => { if (R?.result === res) { res.takeBuf = b; updateTake(); } });
+    }
+    showResult(res);
   });
-  else res.take = null;
+}
+
+// How long the check may take before the result shows without it. It takes about a second.
+const CHECK_MS = 8000;
+
+function showResult(res: Result): void {
+  if (!R) return;
+  R.checking = null;
+  R.result = res;
   setScreen("result");
-  if (R.mode === "student") void saveRead(R.result);
+  if (R.mode === "student") void saveRead(res);
 }
 
 /** Leaves the last result: its recording is thrown away. */
 function clearResult(): void {
   if (!R) return;
+  if (R.checking) { freeTake(R.checking.take); R.checking = null; }
   stopHearMe();
   freeTake(R.result?.take);
   R.result = null;
@@ -609,11 +672,12 @@ function prepareListener(): void {
   void prefetchPass(R.mode === "student").then(ears);
 }
 
-async function runCloud(): Promise<void> {
+async function runCloud(tries = 0): Promise<void> {
   if (!R) return;
   R.notice = null;
   startSession("live");
   const my = session!;
+  showEar(my, "cloud");
   const asStudent = R.mode === "student";
   const rec = await listenCloud(
     asStudent,
@@ -628,10 +692,17 @@ async function runCloud(): Promise<void> {
       showMicProblem(p);
     },
     (why) => {
-      // Not set up on this backend, or the service failed: carry on with the on-device listener.
+      // Not set up on this backend, or the service failed: carry on with another listener.
       if (session !== my) return;
+      const heard = !!(my.finalText || my.interim);
       stopSession(true);
       setScreen("read");
+      // Failed before a word was heard (a busy service turns a line away: "rate_limited"): try once more,
+      // after a moment, before using a listener that hears Arabic worse.
+      if (why === "unavailable" && !heard && tries < 1) {
+        const r = R;
+        return void setTimeout(() => { if (R === r && R?.screen === "read" && !session && !R.result && !R.checking) void runCloud(tries + 1); }, 1200);
+      }
       if (why === "unavailable") toast(L("The fast listener isn't reachable right now, so another listener is used. Start reading again.", "المستمع السريع غير متاح الآن، لذلك يُستخدم مستمع آخر. ابدأ القراءة من جديد."));
       runFallback();
     },
@@ -703,6 +774,7 @@ async function runEars(): Promise<void> {
   R.notice = null;
   startSession("live");
   const my = session!;
+  showEar(my, "device");
   const rec = await listenOnDevice(
     (committed, interim) => onHeard(my, committed, interim),
     (p) => { if (session === my) { stopSession(true); setScreen("read"); showMicProblem(p); } },
@@ -739,6 +811,7 @@ function runBrowserLive(): void {
   R.notice = null;
   startSession("live");
   const my = session!;
+  showEar(my, "browser");
   my.rec = listen(
     (committed, interim) => onHeard(my, committed, interim),
     (p) => {

@@ -267,12 +267,23 @@ export async function deleteRecording(read_id: string): Promise<void> {
 
 /* ---------------- cloud listener ---------------- */
 /** A single-use pass for the cloud listener. A child reads on their own session; the demo on the teacher's, or none. */
+async function listenHeaders(asStudent: boolean): Promise<Record<string, string>> {
+  if (asStudent) return { "x-student-token": studentToken.get() ?? "" };
+  const s = await currentSession();
+  return s ? { Authorization: `Bearer ${s.access_token}` } : {};
+}
+
 export async function listenPass(asStudent: boolean): Promise<{ token: string; max_seconds: number }> {
-  let headers: Record<string, string> = {};
-  if (asStudent) headers = { "x-student-token": studentToken.get() ?? "" };
-  else {
-    const s = await currentSession();
-    if (s) headers = { Authorization: `Bearer ${s.access_token}` };
-  }
-  return callFunction("listen", {}, headers);
+  return callFunction("listen", {}, await listenHeaders(asStudent));
+}
+
+/** A word heard in the recording of a read, with its start and end in seconds from the recording's start. */
+export interface CheckedWord { w: string; s: number; e: number }
+
+/** Sends the recording of a finished read to be heard whole by the full speech-to-text model (see the listen function). */
+export async function listenCheck(asStudent: boolean, audio: Blob, ext: string): Promise<{ text: string; words: CheckedWord[] }> {
+  const b = new Uint8Array(await audio.arrayBuffer());
+  let bin = "";
+  for (let i = 0; i < b.length; i += 0x8000) bin += String.fromCharCode(...b.subarray(i, i + 0x8000));
+  return callFunction("listen", { action: "check", audio: btoa(bin), ext }, await listenHeaders(asStudent));
 }

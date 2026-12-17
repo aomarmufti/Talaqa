@@ -47,8 +47,10 @@ tools/            voice-lines.mjs writes the recording script from the app's own
    after the first. ElevenLabs sends its running guess about once a second, so with two sessions a
    word read right turns green sooner (in replays of recorded reads, a median of about 0.35 s after
    it is said, against 0.5 s with one). Only the first session marks words red, but a word either
-   session heard right is green, and stays green (see step 2). A read uses two passes, so the hourly numbers allow half as many
-   reads, and each read costs twice as much listening time.
+   session heard right is green, and stays green (see step 2). A read uses two passes and a check
+   (step 3), so it costs about three times one read's listening time. If ElevenLabs fails before a word
+   is heard, Talaqa tries once more, then uses another listener for that read only. The line under the
+   passage says which listener hears the read.
    Where that isn't set up or fails, an open Arabic speech model (Moonshine tiny Arabic, about 31 MB)
    listens **on the device** instead (`src/lib/ears.ts`). It is slower, but no audio leaves the device.
    If that can't load either, the browser's own recogniser is used. See
@@ -57,15 +59,22 @@ tools/            voice-lines.mjs writes the recording script from the app's own
    turns green as soon as it is heard. A word turns red only once the listener has settled on it, or
    has heard it the same way twice and the child has read on past it right: the newest words are often
    misheard for a moment. A word once shown green stays green and counts as right, even if a listener
-   later hears it differently: two listeners on one microphone seldom mishear the same word, and in a
-   recorded read the first heard رَأَى سَالِمٌ as "واسألي من" after the second had heard it right. The
-   scorer accepts the ways a recogniser spells a word read right (the
+   later hears it differently. The browser's recogniser and the on-device model hear Arabic poorly, so
+   with them words turn green but never red while the child reads. The scorer accepts the ways a recogniser spells a word read right (the
    tanween as ن, a vowel written long, as when a child reads slowly (جديه for جَدِّهِ), hamza spellings, a word heard in two pieces or two words
    run together) and ignores its sound tags and stray English, so only real slips are marked.
-3. When the child finishes, the transcript and the list of words shown green go to the `student`
+3. When the child finishes, the recording of the read is checked before the result shows: the `listen`
+   function has ElevenLabs' full model (Scribe v2) hear it whole, in about a second, and a word it heard
+   right is not marked wrong. In a recorded read without a slip, the browser's recogniser marked 11 of
+   41 words wrong; the full model heard all 41 right. The check only takes red marks away. It writes the
+   word it expects, though (it wrote السوق for الشُّوقِ read aloud), so a letter swap the cloud listener
+   heard (a dialect sound, a heavy or light letter, the dots) stays marked. Behind a weaker listener, such
+   a slip can go unmarked. See
+   [docs/speech-models.md](docs/speech-models.md).
+4. The transcript and the list of words heard right go to the `student`
    function. That function scores it again with the same module (`supabase/functions/_shared/scoring.ts`), and the server's result
    is what gets saved. Children can't write to the database directly.
-4. Teachers can mark any slip as "Not a mistake". A database trigger recomputes accuracy and words
+5. Teachers can mark any slip as "Not a mistake". A database trigger recomputes accuracy and words
    a minute. Teachers can change only those marks, never the transcript or the timing.
 
 ### Questions after reading
@@ -84,9 +93,10 @@ tools/            voice-lines.mjs writes the recording script from the app's own
 - After a live read, the result page offers **Hear yourself read**: the child plays back their own
   reading, or the story read the right way, with each word lighting up as it is said. Tapping a word
   plays how the child said it, then the right way, so a child (or a teacher at their side) can check
-  what Talaqa heard. The cloud listener asks ElevenLabs for each word's start and end; where it
-  doesn't give them, a word's place is worked out from when it appeared on screen. It is recorded on the device (`src/lib/take.ts`) from the same microphone stream the
-  listener uses, kept in the page's memory and dropped when the child leaves the result.
+  what Talaqa heard. Each word's start and end come from the check (step 3 above), else from the cloud
+  listener, else from when the word appeared on screen. It is recorded on the device (`src/lib/take.ts`) from the same microphone stream the
+  listener uses, kept in the page's memory and dropped when the child leaves the result. For the
+  check it is sent once to the `listen` function, which passes it to ElevenLabs and keeps nothing.
 - **Send to my teacher** appears only in a class whose teacher has switched recordings on
   (**Settings → Recordings of reads**, off by default, kept for 7, 30 or 90 days). The `student`
   function hands the browser a one-time upload link into the private `recordings` storage bucket, then
@@ -97,7 +107,8 @@ tools/            voice-lines.mjs writes the recording script from the app's own
   or played. The job needs the project's URL in Vault (setup step 6).
 - With the browser's recogniser, the take opens a second microphone stream. Where the recogniser and a
   recording can't share the microphone (a read with no words heard, or the recogniser losing the
-  microphone), the device stops recording with it.
+  microphone), the device stops recording with it for a day. Without a recording there is no
+  **Hear yourself read** and no check.
 
 ### Reading buddies
 - The child picks who reads to them and asks the questions: Salma or Omar (classmates) or Ms Huda

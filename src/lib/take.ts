@@ -108,12 +108,14 @@ function releaseOwn(): void {
   own = null;
 }
 
+// Turned off after one failure, for a day: then the device tries again, as a read without a recording
+// can't be played back or checked by the full model (see the listen function's check).
 function localStorageOff(): boolean {
-  try { return localStorage.getItem(OFF_KEY) === "1"; } catch { return false; }
+  try { return Date.now() - Number(localStorage.getItem(OFF_KEY) ?? 0) < 86_400_000; } catch { return false; }
 }
 
 /** The browser's recogniser failed while a take shared the microphone: stop recording with it on this device. */
 export function takeFailedWithBrowser(): void {
-  try { localStorage.setItem(OFF_KEY, "1"); } catch { /* private mode */ }
-  console.warn("[talaqa] the browser's recogniser and a recording can't share the microphone here: recordings are off with it");
+  try { localStorage.setItem(OFF_KEY, String(Date.now())); } catch { /* private mode */ }
+  console.warn("[talaqa] the browser's recogniser and a recording can't share the microphone here: recordings are off with it for a day");
 }
