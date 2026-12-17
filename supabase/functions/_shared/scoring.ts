@@ -178,6 +178,8 @@ function runTogether(words: Token[], h: string): boolean {
 
 /** The heard word is this word of the story, read right. */
 export function matches(t: Token, h: string): boolean {
+  // Cut off: the start of this word.
+  if (h.endsWith(PIECE)) { const p = h.slice(0, -1); return t.n.startsWith(p) || noAl(t.n).startsWith(noAl(p)); }
   if (same(t.n, h)) return true;
   t.ok ??= readings(t.disp);
   return t.ok.has(h) || t.ok.has(canon(h));
@@ -203,6 +205,10 @@ const NUMBERS: Record<string, string> = {
   "1": "واحد", "2": "اثنان", "3": "ثلاث", "4": "اربع", "5": "خمس", "6": "ست", "7": "سبع", "8": "ثماني", "9": "تسع", "10": "عشر",
 };
 
+const CUT = /[\u0621-\u064A\u064B-\u0652](?:[-\u0640]+|\.\.\.|…)\p{P}*$/u;
+/** Marks a heard word that was cut off: the start of a word (see matches). */
+export const PIECE = "\u2026";
+
 export function tokenizeTranscript(text: string): string[] {
   const raw = text
     // Sound tags the recogniser adds ([ضحك], (music)) were not read.
@@ -212,7 +218,8 @@ export function tokenizeTranscript(text: string): string[] {
     .map((w) => (/^\d+$/.test(w.replace(PUNCT, "")) ? NUMBERS[w.replace(PUNCT, "")] ?? "" : w))
     // Words in another script (a stretch the recogniser took for English) are not words of the story.
     .filter((w) => ARABIC.test(w.normalize("NFKC")))
-    .map(norm)
+    // A word the listener heard cut off, where it closed a phrase inside it: "جمي-", "سـ...", "كان…".
+    .map((w) => (CUT.test(w) && norm(w).length >= 2 ? norm(w) + PIECE : norm(w)))
     .filter(Boolean);
   const out: string[] = [];
   for (let i = 0; i < raw.length; i++) {

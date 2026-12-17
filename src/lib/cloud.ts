@@ -4,6 +4,7 @@
 // hands it a single-use pass for each read.
 import { ApiError, configured, listenPass } from "./api.ts";
 import type { EarsListener } from "./ears.ts";
+import { mend } from "./mend.ts";
 import { audioCtor, openMic } from "./mic.ts";
 import type { MicProblem } from "./speech.ts";
 
@@ -256,7 +257,7 @@ export async function listenCloud(
     clearTimeout(opening);
     opening = setTimeout(() => { if (!started) fail("unavailable"); }, 8000);
     // The last message was a phrase's plain text, or its timed words: the other of the pair may follow.
-    let after: "" | "plain" | "timed" = "";
+    let after: "" | "plain" | "timed" = "", shownBefore = "";
     sock.onmessage = (ev) => {
       let m: { message_type?: string; text?: string; words?: { text?: string; start?: number; end?: number; type?: string }[] };
       try { m = JSON.parse(String(ev.data)); } catch { return; }
@@ -264,18 +265,18 @@ export async function listenCloud(
       if (type === "session_started") { started = true; clearTimeout(opening); flush(); }
       else if (type === "partial_transcript") { after = ""; interim = m.text ?? ""; if (live) emit(); }
       else if (type === "committed_transcript" || type === "committed_transcript_with_timestamps") {
-        const t = m.text?.trim() || "";
+        // The phrase's first message of the pair: keep what its partial result showed, for both (see mend.ts).
+        if (after === "") shownBefore = interim;
+        const raw = m.text?.trim() || "", t = mend(shownBefore, raw);
+        // Mended words have no times from the service: time them all from when they showed up.
+        const words = t === raw ? m.words : undefined;
         if (type === "committed_transcript_with_timestamps") {
           // Right after the phrase's plain text: these are its words, timed. Else it is the phrase itself.
-          if (after === "plain") { after = ""; if (t) lockIn(t, m.words, true); return; }
-          if (t) { lockIn(t, m.words); after = "timed"; }
+          if (after === "plain") { after = ""; if (t) lockIn(t, words, true); return; }
+          if (t) { lockIn(t, words); after = "timed"; }
         } else if (after === "timed") {
           after = ""; // the plain text of the phrase just locked in with its times
-        } else {
-          // At the end of a read, an empty last commit keeps the words already shown rather than dropping them.
-          const text = t || (done ? interim.trim() : "");
-          if (text) { lockIn(text); after = "plain"; }
-        }
+        } else if (t) { lockIn(t); after = "plain"; }
         interim = "";
         if (live || done) emit();
         done?.();
