@@ -62,6 +62,29 @@ export function liveStates(tokens: Token[], ops: Op[], tentHi = Infinity, memo?:
 }
 
 /**
+ * Words a second listener heard right (see CloudOptions.booster in cloud.ts) turn green, if the first
+ * listener hasn't marked them yet: whichever hears a word first shows it. The first listener still
+ * decides every red mark and the score. Only words near where the first listener is (up to `ahead`
+ * words past its furthest mark) count, and the word being read moves to the furthest one heard.
+ */
+export function boostStates(states: WordState[], ops: Op[], ahead = 4): WordState[] {
+  const st = states.map((s) => ({ ...s }));
+  let reach = -1, cur = -1;
+  st.forEach((s, k) => { if (s.cls) reach = k; if (/\bcur\b/.test(s.cls)) cur = k; });
+  let far = -1;
+  for (const o of ops) {
+    if (o.type !== "ok" || o.k > reach + ahead) continue;
+    if (!/\b(ok|bad|omit)\b/.test(st[o.k].cls)) st[o.k] = { cls: ("done ok " + st[o.k].cls).trim() };
+    far = Math.max(far, o.k);
+  }
+  if (far > cur) {
+    if (cur >= 0) st[cur] = { ...st[cur], cls: st[cur].cls.replace(/\s*\bcur\b/, "").trim() };
+    st[far] = { ...st[far], cls: (st[far].cls + " cur").trim() };
+  }
+  return st;
+}
+
+/**
  * Live colours never step back to blank: a word that has been marked keeps its mark until it is
  * marked again (red to green after a self-correction, say), so it doesn't vanish and come back while
  * the listener is still unsure. `shown` is what each word last showed, and is updated in place.

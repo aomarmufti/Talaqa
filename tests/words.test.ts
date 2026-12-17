@@ -124,3 +124,33 @@ describe("when each word was said", () => {
     expect(t[0]![1]).toBeLessThan(1000);
   });
 });
+
+describe("a second listener", () => {
+  const toks = tokenizePassage("ذَهَبَ سَالِمٌ مَعَ جَدِّهِ إِلَى السُّوقِ صَبَاحَ يَوْمِ الْجُمُعَةِ");
+  const live = (heard: string, tent = Infinity) => W.liveStates(toks, align(toks, tokenizeTranscript(heard)), tent);
+  const boost = (st: ReturnType<Words["liveStates"]>, heard: string) => W.boostStates(st, align(toks, tokenizeTranscript(heard)));
+
+  it("greens words it heard first, and moves the reader on", () => {
+    const st = boost(live("ذهب سالم"), "ذهب سالم مع جده");
+    expect(st.slice(0, 4).map((s) => base(s.cls))).toEqual(["done ok", "done ok", "done ok", "done ok"]);
+    expect(st[3].cls).toMatch(/\bcur\b/);
+    expect(st.filter((s) => /\bcur\b/.test(s.cls))).toHaveLength(1);
+  });
+
+  it("never runs far past the first listener", () => {
+    const st = boost(live("ذهب"), "ذهب سالم مع جده إلى السوق صباح يوم");
+    expect(st.map((s) => base(s.cls)).lastIndexOf("done ok")).toBe(4);
+  });
+
+  it("leaves the first listener's red marks and skips alone", () => {
+    const st = boost(live("ذهب سالم مع جده إلى السوء صباح"), "ذهب سالم مع جده إلى السوق صباح");
+    expect(base(st[5].cls)).toBe("done bad");
+    const sk = boost(live("ذهب سالم جده إلى"), "ذهب سالم مع جده إلى");
+    expect(base(sk[2].cls)).toBe("done omit");
+  });
+
+  it("never marks a word red itself", () => {
+    const st = boost(live("ذهب سالم"), "ذهب سالم معا جده");
+    expect(st.some((s) => /\b(bad|omit)\b/.test(s.cls))).toBe(false);
+  });
+});
