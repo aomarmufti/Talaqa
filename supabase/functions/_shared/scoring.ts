@@ -32,10 +32,16 @@ export interface Token {
   disp: string;
   /** Normalised form used for matching. */
   n: string;
+  /** Every way a recogniser may write this word when it is read right (see readings). */
+  ok?: Set<string>;
 }
 
 export type Op =
-  | { type: "ok" | "sub"; ref: Token; k: number; hyp: string; /** Index of the heard word. */ hi: number }
+  | {
+    type: "ok" | "sub"; ref: Token; k: number; hyp: string;
+    /** Index of the heard word (the last one, where a word was heard in two pieces). */ hi: number;
+    /** Index of the first piece, where a word was heard in two pieces. */ h0?: number;
+  }
   | { type: "omit" | "nr"; ref: Token; k: number }
   | { type: "ins"; hyp: string; kind?: "repetition" | "self-correction" | "extra word" };
 
@@ -123,6 +129,50 @@ export function same(r: string, h: string): boolean {
   return r === h || noAl(r) === noAl(h);
 }
 
+/**
+ * The spelling a word is compared in: no ال, no hamza on the line (رءا, رآ and رأى are one word to the
+ * ear), and a doubled letter written once (a shadda the recogniser spelt out).
+ */
+export const canon = (w: string): string => noAl(w).replace(/ء/g, "").replace(/(.)\1+/g, "$1");
+
+/**
+ * Every way a recogniser writes a word that was read right. It writes what it hears, without harakat,
+ * so one reading comes back spelt several ways: a tanween as a written ن (سالمن) or without its alif
+ * (برتقال for بُرْتُقَالًا), a final short vowel heard long (جدهي for جَدِّهِ, الحليبة for الْحَلِيبَ),
+ * the ى said as ا (رأا for رَأَى), a ة said as ت.
+ */
+export function readings(disp: string): Set<string> {
+  const w = disp.normalize("NFKC").replace(INVISIBLE, "").replace(PUNCT, "").replace(/[\u0652\u0670\u06E1]+$/, "");
+  const n = norm(w);
+  const out = new Set([n]);
+  if (!n) return out;
+  if (/[\u064B-\u064D]/.test(w)) {
+    const bare = /\u064Bا$|ا\u064B$/.test(w) ? n.slice(0, -1) : n;
+    out.add(bare);
+    out.add(bare + "ن");
+  }
+  const end = w.match(/[\u064E-\u0650]$/)?.[0];
+  if (end) for (const v of end === "\u064E" ? ["ا", "ه"] : end === "\u064F" ? ["و"] : ["ي"]) out.add(n + v);
+  if (/ى$/.test(w.replace(/\p{M}+$/u, ""))) out.add(n.slice(0, -1) + "ا");
+  if (/ة$/.test(w.replace(/\p{M}+$/u, ""))) out.add(n.slice(0, -1) + "ت");
+  for (const x of [...out]) out.add(canon(x));
+  return out;
+}
+
+/** Two words of the story run together into one heard word (يوم الجمعة → يومالجمعه). */
+function joined(a: Token, b: Token, h: string): boolean {
+  if (h.length < 4) return false;
+  for (let x = 2; x <= h.length - 2; x++) if (matches(a, h.slice(0, x)) && matches(b, h.slice(x))) return true;
+  return false;
+}
+
+/** The heard word is this word of the story, read right. */
+export function matches(t: Token, h: string): boolean {
+  if (same(t.n, h)) return true;
+  t.ok ??= readings(t.disp);
+  return t.ok.has(h) || t.ok.has(canon(h));
+}
+
 export function sim(a: string, b: string): number {
   const L = Math.max(a.length, b.length) || 1;
   return 1 - lev(a, b) / L;
@@ -136,8 +186,24 @@ export function tokenizePassage(text: string): Token[] {
     .filter((t) => t.n.length > 0);
 }
 
+const ARABIC = /[\u0621-\u064A\u0671-\u06D3]/;
+const DIGITS: Record<string, string> = { "٠": "0", "١": "1", "٢": "2", "٣": "3", "٤": "4", "٥": "5", "٦": "6", "٧": "7", "٨": "8", "٩": "9" };
+// A recogniser may write a number read aloud as digits.
+const NUMBERS: Record<string, string> = {
+  "1": "واحد", "2": "اثنان", "3": "ثلاث", "4": "اربع", "5": "خمس", "6": "ست", "7": "سبع", "8": "ثماني", "9": "تسع", "10": "عشر",
+};
+
 export function tokenizeTranscript(text: string): string[] {
-  const raw = text.split(/\s+/).map(norm).filter(Boolean);
+  const raw = text
+    // Sound tags the recogniser adds ([ضحك], (music)) were not read.
+    .replace(/\[[^\]]*\]|\([^)]*\)|\{[^}]*\}/g, " ")
+    .replace(/[٠-٩]/g, (d) => DIGITS[d])
+    .split(/\s+/)
+    .map((w) => (/^\d+$/.test(w.replace(PUNCT, "")) ? NUMBERS[w.replace(PUNCT, "")] ?? "" : w))
+    // Words in another script (a stretch the recogniser took for English) are not words of the story.
+    .filter((w) => ARABIC.test(w.normalize("NFKC")))
+    .map(norm)
+    .filter(Boolean);
   const out: string[] = [];
   for (let i = 0; i < raw.length; i++) {
     // Recognisers sometimes split the conjunction و from its word.
@@ -153,16 +219,22 @@ export function tokenizeTranscript(text: string): string[] {
 export function align(ref: Token[], hyp: string[]): Op[] {
   const n = ref.length, m = hyp.length;
   const D = Array.from({ length: n + 1 }, () => new Float64Array(m + 1));
-  const B = Array.from({ length: n + 1 }, () => new Int8Array(m + 1)); // 0 diag, 1 ref skipped, 2 extra hyp
+  // 0 diag, 1 ref skipped, 2 extra hyp, 3 one word heard in two pieces, 4 two words heard as one.
+  const B = Array.from({ length: n + 1 }, () => new Int8Array(m + 1));
   for (let i = 1; i <= n; i++) { D[i][0] = i; B[i][0] = 1; }
   for (let j = 1; j <= m; j++) { D[0][j] = j * 0.9; B[0][j] = 2; }
+  // The listener closes a phrase every few seconds, and may close it inside a word (at the pause of a
+  // doubled letter or a hamza: جد | ه). It also runs words together at times. Either way, read right.
+  const SPLIT = 0.05;
   for (let i = 1; i <= n; i++) {
     for (let j = 1; j <= m; j++) {
-      const r = ref[i - 1].n, h = hyp[j - 1];
-      const c = same(r, h) ? 0 : 1 + (1 - sim(r, h)) * 0.85; // similar words prefer substitution
+      const t = ref[i - 1], r = t.n, h = hyp[j - 1];
+      const c = matches(t, h) ? 0 : 1 + (1 - sim(r, h)) * 0.85; // similar words prefer substitution
       let best = D[i - 1][j - 1] + c, b = 0;
       if (D[i - 1][j] + 1 < best) { best = D[i - 1][j] + 1; b = 1; }
       if (D[i][j - 1] + 0.9 < best) { best = D[i][j - 1] + 0.9; b = 2; }
+      if (c && j > 1 && D[i - 1][j - 2] + SPLIT < best && matches(t, hyp[j - 2] + h)) { best = D[i - 1][j - 2] + SPLIT; b = 3; }
+      if (c && i > 1 && D[i - 2][j - 1] + SPLIT < best && joined(ref[i - 2], t, h)) { best = D[i - 2][j - 1] + SPLIT; b = 4; }
       D[i][j] = best;
       B[i][j] = b;
     }
@@ -177,8 +249,15 @@ export function align(ref: Token[], hyp: string[]): Op[] {
   while (i > 0 || j > 0) {
     const b = B[i][j];
     if (i > 0 && j > 0 && b === 0) {
-      ops.push({ type: same(ref[i - 1].n, hyp[j - 1]) ? "ok" : "sub", ref: ref[i - 1], k: i - 1, hyp: hyp[j - 1], hi: j - 1 });
+      ops.push({ type: matches(ref[i - 1], hyp[j - 1]) ? "ok" : "sub", ref: ref[i - 1], k: i - 1, hyp: hyp[j - 1], hi: j - 1 });
       i--; j--;
+    } else if (b === 3) {
+      ops.push({ type: "ok", ref: ref[i - 1], k: i - 1, hyp: hyp[j - 2] + hyp[j - 1], hi: j - 1, h0: j - 2 });
+      i--; j -= 2;
+    } else if (b === 4) {
+      ops.push({ type: "ok", ref: ref[i - 1], k: i - 1, hyp: hyp[j - 1], hi: j - 1 });
+      ops.push({ type: "ok", ref: ref[i - 2], k: i - 2, hyp: hyp[j - 1], hi: j - 1 });
+      i -= 2; j--;
     } else if (i > 0 && (j === 0 || b === 1)) {
       ops.push({ type: "omit", ref: ref[i - 1], k: i - 1 });
       i--;
@@ -193,7 +272,9 @@ export function align(ref: Token[], hyp: string[]): Op[] {
   const skel = (w: string) => w.replace(/[اويىهن]/g, "");
   for (let x = 0; x + 1 < ops.length; x++) {
     const a = ops[x], b = ops[x + 1];
-    if (a.type === "sub" && b.type === "sub") {
+    // One of the pair may match on its own through another spelling (مع for مَعًا), the other not.
+    const loose = (o: Op) => o.type === "sub" || (o.type === "ok" && o.h0 === undefined && !same(o.ref.n, o.hyp));
+    if (loose(a) && loose(b) && (a.type === "sub" || b.type === "sub") && "hi" in a && "hi" in b && a.hi !== b.hi) {
       const want = skel(a.ref.n + b.ref.n);
       if (want.length >= 3 && want === skel(a.hyp + b.hyp)) { (a as { type: string }).type = "ok"; (b as { type: string }).type = "ok"; }
     }

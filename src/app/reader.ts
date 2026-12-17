@@ -194,6 +194,8 @@ function setScreen(s: Screen): void {
 function afterScreen(): void {
   if (!R) return;
   if (R.screen === "read") {
+    // The reading screen is up: get the listener's pass now, so "Read it myself" starts at once.
+    if (!session) prepareListener();
     renderWords(R.lastStates);
     if (session) { const h = $("heardTxt"); if (h) h.textContent = (session.finalText + " " + session.interim).trim(); }
   }
@@ -841,7 +843,11 @@ function saidAt(s: Session, tokens: Token[], text: string): ([number, number] | 
   const timed = s.rec && "words" in s.rec ? (s.rec as { words(): { w: string; s: number; e: number }[] }).words() : null;
   const times = wordTimes(hyp.length, timed, s.seen);
   const out: ([number, number] | null)[] = tokens.map(() => null);
-  for (const o of align(tokens, hyp)) if ((o.type === "ok" || o.type === "sub") && times[o.hi]) out[o.k] = times[o.hi];
+  for (const o of align(tokens, hyp)) {
+    if (o.type !== "ok" && o.type !== "sub") continue;
+    const a = times[o.h0 ?? o.hi], b = times[o.hi];
+    if (a && b) out[o.k] = [a[0], b[1]];
+  }
   return out;
 }
 
