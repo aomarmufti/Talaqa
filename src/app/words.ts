@@ -1,5 +1,5 @@
 import type { Op, ReadError, Token } from "../../supabase/functions/_shared/scoring.ts";
-import { stripDiacritics } from "../../supabase/functions/_shared/scoring.ts";
+import { norm, stripDiacritics } from "../../supabase/functions/_shared/scoring.ts";
 import { L } from "../lib/i18n.ts";
 import { esc } from "../lib/util.ts";
 
@@ -11,8 +11,9 @@ export interface WordState { cls: string; tip?: string }
  *
  * `tentHi` is the index of the first heard word that is still changing (the phrase being spoken).
  * There a match turns green at once, but a misread turns red only once two reads in a row agree on
- * it (`memo` carries the previous read's misreads), and a skipped word waits for the phrase to end:
- * a half-heard phrase is often guessed wrong for a moment.
+ * it (`memo` carries the previous read's misreads), and a skipped word waits until the phrase ends or
+ * the reader has read two words after it right, in two reads in a row: a half-heard phrase is often
+ * guessed wrong for a moment, but a reader who reads straight on without a pause still sees a skip.
  */
 export function liveStates(tokens: Token[], ops: Op[], tentHi = Infinity, memo?: Set<string>): WordState[] {
   const st: WordState[] = tokens.map(() => ({ cls: "" }));
@@ -33,6 +34,8 @@ export function liveStates(tokens: Token[], ops: Op[], tentHi = Infinity, memo?:
     lastSettled = Math.min(lastSettled, lastOk);
   }
   const seen = new Set<string>();
+  // How many words after each word were heard right.
+  const okAfter = (k: number) => ops.reduce((n, x) => n + (x.type === "ok" && x.k > k ? 1 : 0), 0);
   for (const o of ops) {
     if (o.type === "ins" || o.type === "nr" || o.k > lastRef) continue;
     if (o.type === "ok") { st[o.k] = { cls: "done ok" }; continue; }
@@ -42,7 +45,13 @@ export function liveStates(tokens: Token[], ops: Op[], tentHi = Infinity, memo?:
       st[o.k] = !open || memo?.has(key) ? { cls: "done bad", tip: L(`Heard: ${o.hyp}`, `سُمعت: ${o.hyp}`) } : { cls: "" };
       continue;
     }
-    st[o.k] = o.k > lastSettled ? { cls: "" } : { cls: "done omit", tip: L("Skipped", "متروكة") };
+    let skipped = o.k <= lastSettled;
+    if (!skipped && okAfter(o.k) >= 2) {
+      const key = o.k + ":skip";
+      seen.add(key);
+      skipped = !!memo?.has(key);
+    }
+    st[o.k] = skipped ? { cls: "done omit", tip: L("Skipped", "متروكة") } : { cls: "" };
   }
   if (memo) { memo.clear(); seen.forEach((x) => memo.add(x)); }
   if (lastRef >= 0) st[lastRef].cls = (st[lastRef].cls + " cur").trim();
@@ -79,11 +88,39 @@ export function finalStates(tokens: Token[], reached: number, errors: ReadError[
 
 export const wordText = (t: Token, harakat: boolean) => (harakat ? t.disp : stripDiacritics(t.disp));
 
-export function wordsHtml(tokens: Token[], states: WordState[] | null, harakat: boolean, clickable = false): string {
+export function wordsHtml(tokens: Token[], states: WordState[] | null, harakat: boolean, clickable = false, act = "word"): string {
   return tokens.map((t, k) => {
     const st = states?.[k] ?? { cls: "" };
-    return `<span class="w ${st.cls}"${clickable ? ` data-act="word" data-k="${k}"` : ""}${st.tip ? ` data-tip="${esc(st.tip)}"` : ""}>${esc(wordText(t, harakat))}</span>`;
+    return `<span class="w ${st.cls}"${clickable ? ` data-act="${act}" data-k="${k}"` : ""}${st.tip ? ` data-tip="${esc(st.tip)}"` : ""}>${esc(wordText(t, harakat))}</span>`;
   }).join(" ");
+}
+
+/** A heard word and when it was said (ms), where the listener knows (else NaN). */
+export interface Timed { w: string; s: number; e: number }
+
+// A word shows up on screen a little after it is said: about this long, for the listeners Talaqa uses.
+const LAG_MS = 350, WORD_MS = 750;
+
+/**
+ * When each heard word (as tokenizeTranscript splits the transcript) was said, in ms: from the
+ * listener's word times where it gave them, else from when the word first showed up (`seen`).
+ */
+export function wordTimes(n: number, timed: Timed[] | null, seen: number[]): ([number, number] | null)[] {
+  // The listener's words, joined the way tokenizeTranscript joins them (a lone و goes with the next word).
+  const toks: Timed[] = [];
+  const raw = (timed ?? []).map((t) => ({ ...t, w: norm(t.w) })).filter((t) => t.w);
+  for (let i = 0; i < raw.length; i++) {
+    if (raw[i].w === "و" && i + 1 < raw.length) { toks.push({ w: "و" + raw[i + 1].w, s: raw[i].s, e: raw[i + 1].e }); i++; }
+    else toks.push(raw[i]);
+  }
+  const useTimed = toks.length === n;
+  return Array.from({ length: n }, (_, i) => {
+    const t = useTimed ? toks[i] : null;
+    if (t && Number.isFinite(t.s) && Number.isFinite(t.e) && t.e > t.s) return [t.s, t.e];
+    if (!Number.isFinite(seen[i])) return null;
+    const e = seen[i] - LAG_MS;
+    return [e - WORD_MS, e];
+  });
 }
 
 export const fmtTime = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;

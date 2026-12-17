@@ -117,13 +117,14 @@ function keep(id: string): void {
   console.log(`Hala's voice: ${id}. Now: node scripts/hala-voice.ts render`);
 }
 
-/** Every text Hala records: each demo book read correctly and with its scripted slips, and the library. */
+/** Every text Hala records: each demo book (and its scripted slips, if it has any) and the library. */
 function wanted(): { name: string; segments: string[] }[] {
   const out: { name: string; segments: string[] }[] = [];
   for (const b of DEMO_BOOKS) {
     const tokens = tokenizePassage(b.body);
     out.push({ name: `${b.title} (story)`, segments: passageSegments(tokens) });
-    out.push({ name: `${b.title} (Hala's demo read)`, segments: simSegments(buildSimScript(b, tokens).evts) });
+    // Hala reads the demo books without slips: her read is the story recording above.
+    if (Object.keys(b.sim).length) out.push({ name: `${b.title} (Hala's demo read)`, segments: simSegments(buildSimScript(b, tokens).evts) });
   }
   out.push({ name: "practice words", segments: practiceSegments() });
   const sql = readFileSync(join(root, "supabase/migrations/20261215000100_library.sql"), "utf8");

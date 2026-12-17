@@ -68,7 +68,10 @@ tools/            voice-lines.mjs writes the recording script from the app's own
 
 ### Recordings of a read
 - After a live read, the result page offers **Hear yourself read**: the child plays back their own
-  reading. It is recorded on the device (`src/lib/take.ts`) from the same microphone stream the
+  reading, or the story read the right way, with each word lighting up as it is said. Tapping a word
+  plays how the child said it, then the right way, so a child (or a teacher at their side) can check
+  what Talaqa heard. The cloud listener asks ElevenLabs for each word's start and end; where it
+  doesn't give them, a word's place is worked out from when it appeared on screen. It is recorded on the device (`src/lib/take.ts`) from the same microphone stream the
   listener uses, kept in the page's memory and dropped when the child leaves the result.
 - **Send to my teacher** appears only in a class whose teacher has switched recordings on
   (**Settings → Recordings of reads**, off by default, kept for 7, 30 or 90 days). The `student`
@@ -88,8 +91,10 @@ tools/            voice-lines.mjs writes the recording script from the app's own
 - On the device, a classmate's voice is the device's adult Arabic voice with the pitch raised.
 - Recordings by a voice actor play instead where they exist: see `public/voices/README.md`.
   Children's voices are never used for the buddies.
-- Until a buddy has recordings of a whole story, Salma reads it in Hala's recorded voice (below) where
-  there is one, so a girl's voice reads it with each word lighting up as it is said.
+- Until a buddy has recordings of a whole story, Salma and Ms Huda read it in Hala's recorded voice
+  (below) where there is one, so a woman's voice reads it with each word lighting up as it is said.
+  Ms Huda also uses Salma's recorded quiz lines (also in Hala's voice) and has her own hello; on the
+  device she uses a woman's voice, never the device's default voice, which is often a man's.
 
 ### Hala's voice
 Hala, the demo reader, also reads stories aloud ("Listen first") and says a word when a child taps it.
@@ -97,7 +102,8 @@ Her voice is a new, designed ElevenLabs voice: a bright young woman reading care
 (around 240 Hz) and unhurried, with small pauses between phrases. It is not a copy of anyone's voice.
 ElevenLabs doesn't design children's voices, so Hala sounds like a friendly older reader.
 
-Every word in the demo is in her voice: the stories, her demo reads with their slips, and the
+Every word in the demo is in her voice: the stories, her demo reads (she reads every word right, so
+her demo read is the story's own recording), and the
 practice words on the "Sounds to polish" cards (from `src/lib/pairs.ts`). Hala's audio starts inside
 the tap that asks for it, because Safari blocks sound that starts later. For a story she recorded
 there is no fallback to another voice: if the browser still blocks her, the page asks for a tap.

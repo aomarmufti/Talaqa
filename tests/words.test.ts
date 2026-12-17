@@ -1,6 +1,9 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { align, tokenizePassage, tokenizeTranscript } from "../supabase/functions/_shared/scoring.ts";
-import { DEMO_BOOKS } from "../src/app/demo-data.ts";
+import { DEMO_BOOKS as BOOKS, DEMO_SLIPS } from "../src/app/demo-data.ts";
+
+// The demo books with the slips Hala used to make, to put the live colours through their paces.
+const DEMO_BOOKS = BOOKS.map((b) => ({ ...b, sim: DEMO_SLIPS[b.id] }));
 import { buildSimScript } from "../src/app/sim.ts";
 
 // words.ts reads the page's language and motion settings when it loads.
@@ -65,5 +68,42 @@ describe("live word colours", () => {
     W.keepMarks(shown, [{ cls: "done ok" }, { cls: "done ok cur" }]);
     expect(W.keepMarks(shown, [{ cls: "done ok" }, { cls: "" }]).map((s) => s.cls)).toEqual(["done ok", "done ok"]);
     expect(W.keepMarks(shown, [{ cls: "done ok" }, { cls: "done bad cur" }]).map((s) => s.cls)).toEqual(["done ok", "done bad cur"]);
+  });
+
+  it("shows a skipped word while the reader reads straight on, even after a guess had it green", () => {
+    // Read without a pause, so the listener never locks a phrase in, and يَا جَدِّي read as يَا alone.
+    // For a moment the listener guessed the word it expected (جدي), then heard what was read.
+    const book = BOOKS.find((b) => b.id === "demo-B")!;
+    const toks = tokenizePassage(book.body), k = toks.findIndex((t) => t.n === "جدي");
+    const said = toks.map((t) => t.n);
+    const memo = new Set<string>(), shown: { cls: string }[] = [];
+    const frame = (hyp: string[]) => W.keepMarks(shown, W.liveStates(toks, align(toks, hyp), 0, memo)).map((s) => base(s.cls));
+    for (let i = 1; i <= k + 1; i++) frame(said.slice(0, i));
+    expect(frame(said.slice(0, k + 1))[k]).toBe("done ok");
+    const skip = [...said.slice(0, k), ...said.slice(k + 1)];
+    expect(frame(skip.slice(0, k + 1))[k]).toBe("done ok"); // one word on: too soon to say
+    let last: string[] = [];
+    for (let i = k + 2; i <= k + 6; i++) last = frame(skip.slice(0, i));
+    expect(last[k]).toBe("done omit");
+    expect(last.slice(0, k).every((c) => c === "done ok")).toBe(true);
+  });
+});
+
+describe("when each word was said", () => {
+  it("uses the listener's word times, joining a lone و to its word as the transcript does", () => {
+    const t = W.wordTimes(3, [{ w: "قال", s: 0, e: 400 }, { w: "و", s: 500, e: 550 }, { w: "ابتسم", s: 560, e: 1000 }, { w: "الجد.", s: 1100, e: 1500 }], []);
+    expect(t).toEqual([[0, 400], [500, 1000], [1100, 1500]]);
+  });
+
+  it("falls back to when each word showed up, a little before", () => {
+    const t = W.wordTimes(2, null, [2000, NaN]);
+    expect(t[0]![1]).toBeLessThan(2000);
+    expect(t[0]![0]).toBeLessThan(t[0]![1]);
+    expect(t[1]).toBeNull();
+  });
+
+  it("ignores the listener's times when its words don't match the transcript", () => {
+    const t = W.wordTimes(2, [{ w: "قال", s: 0, e: 400 }], [1000, 2000]);
+    expect(t[0]![1]).toBeLessThan(1000);
   });
 });

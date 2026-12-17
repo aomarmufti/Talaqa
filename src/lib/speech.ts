@@ -42,7 +42,8 @@ export interface VoiceOpts { voice?: SpeechSynthesisVoice | null; pitch?: number
 
 /** How a buddy (or Hala, the demo reader) sounds on this device. */
 export function voiceOf(kind: BuddyKind | "reader"): VoiceOpts {
-  if (kind === "adult") return { voice: V.ar, pitch: 1, rate: 0.8 };
+  // Ms Huda is a woman: a woman's voice at its own pitch (the device's default Arabic voice is often a man's).
+  if (kind === "adult") return V.girl ? { voice: V.girl, pitch: 1.05, rate: 0.8 } : { voice: V.ar, pitch: 1.25, rate: 0.8 };
   if (kind === "reader") return V.girl ? { voice: V.girl, pitch: 1.55, rate: 0.82 } : { voice: V.ar, pitch: 1.9, rate: 0.82 };
   if (kind === "girl") return V.girl ? { voice: V.girl, pitch: 1.45, rate: 0.86 } : { voice: V.ar, pitch: 1.85, rate: 0.86 };
   return V.boy ? { voice: V.boy, pitch: 1.7, rate: 0.88 } : { voice: V.ar, pitch: 1.3, rate: 0.88 };
@@ -87,9 +88,16 @@ export function loadClips(): Promise<void> {
   return clipsLoading;
 }
 
+// Salma's lines are recorded in Hala's voice, a young woman's, which suits Ms Huda too: she uses them
+// for any line she hasn't recorded herself.
+const SHARES: Record<string, string> = { huda: "salma" };
+
 function clipFor(text: string, b: Buddy): string | null {
-  const f = clips[b.id]?.get(clipKey(text));
-  return f ? `${voicesDir()}${b.id}/${encodeURIComponent(f)}` : null;
+  for (const id of [b.id, SHARES[b.id]]) {
+    const f = id ? clips[id]?.get(clipKey(text)) : undefined;
+    if (f) return `${voicesDir()}${id}/${encodeURIComponent(f)}`;
+  }
+  return null;
 }
 
 /** True when every one of these lines has a recording, so a story is read in one voice. */

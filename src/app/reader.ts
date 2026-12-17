@@ -7,12 +7,12 @@ import {
 } from "../../supabase/functions/_shared/scoring.ts";
 import { checkAnswers, evSentence, quizRight, type Tried } from "../../supabase/functions/_shared/quiz.ts";
 import { ApiError, studentApi, type ShelfBook, type StudentHome } from "../lib/api.ts";
-import { BUDDIES, buddyById, buddyName, phrasesOf, PRAISE, QUIZ_END, RETRY, type Buddy } from "../lib/buddies.ts";
+import { BUDDIES, buddyById, buddyName, halaVoiced, phrasesOf, PRAISE, QUIZ_END, RETRY, type Buddy } from "../lib/buddies.ts";
 import { cover, I, PAIRS, SYM } from "../lib/content.ts";
 import { ARW, getLang, L } from "../lib/i18n.ts";
 import { cloudSupported, listenCloud, prefetchPass } from "../lib/cloud.ts";
 import { earsReady, earsSupported, listenOnDevice, loadEars, preloadEars, primeAudio, type EarsListener } from "../lib/ears.ts";
-import { halaClip, playHala, preloadHala, unlockHala, unlockHalaOnFirstTap, type HalaClip } from "../lib/hala.ts";
+import { halaClip, playHala, preloadHala, stopHala, unlockHala, unlockHalaOnFirstTap, type HalaClip } from "../lib/hala.ts";
 import {
   allRecorded, canSpeakNow, ensureVoice, frameBlocksMic, listen, loadClips, micMessage, micProblem, say, speak, stopSpeaking, unlockSpeech, voiceOf,
   type Listener, type MicProblem,
@@ -20,7 +20,7 @@ import {
 import { $, bidi, esc, reduced, store, toast, wait } from "../lib/util.ts";
 import { DEMO_BOOKS, DEMO_KID, type DemoBook } from "./demo-data.ts";
 import { buildSimScript, passageSegments, practiceSegments, simSegments, type SimEvent } from "./sim.ts";
-import { fmtTime, keepMarks, liveStates, wordsHtml, type WordState } from "./words.ts";
+import { finalStates, fmtTime, keepMarks, liveStates, wordsHtml, wordTimes, type WordState } from "./words.ts";
 import { closeModal, openModal } from "./ui.ts";
 import { micErrorDetail } from "../lib/mic.ts";
 import { armTake, dropTake, endTake, freeTake, takeFailedWithBrowser, takeOwnStream, takeRecording, type Take } from "../lib/take.ts";
@@ -38,6 +38,10 @@ interface Result {
   quiz?: QuizRun;
   /** The child's own recording of this read: undefined while it is being finished, null if there is none. */
   take?: Take | null;
+  /** When each word of the story was said (performance.now() ms), where the listener heard it. */
+  saidAt?: ([number, number] | null)[];
+  /** The recording, decoded, so any word of it can be played on its own. */
+  takeBuf?: AudioBuffer | null;
   /** Sending that recording to the teacher. */
   send?: "sending" | "sent" | "failed";
   sentUntil?: string;
@@ -70,6 +74,8 @@ interface Session {
   closing?: boolean;
   /** Recording the child's voice alongside the browser's recogniser (see take.ts). */
   takeWithBrowser?: boolean;
+  /** When each heard word first showed up (performance.now() ms), by its place in the transcript. */
+  seen: number[];
 }
 
 interface ReaderState {
@@ -221,7 +227,7 @@ function readHtml(): string {
     : demo ? L("Listen to Hala read", "استمع إلى هالة تقرأ") : L("Start reading", "ابدأ القراءة");
   const sub = act
     ? L("Tap when you finish", "اضغط عندما تنتهي")
-    : demo ? L("A demo reader, with a few typical slips", "قارئة تجريبية، مع أخطاء شائعة") : L("Tap, then read the story aloud", "اضغط، ثم اقرأ القصة بصوت عالٍ");
+    : demo ? L("A demo reader, reading every word right", "قارئة تجريبية تقرأ كل كلمة بشكل صحيح") : L("Tap, then read the story aloud", "اضغط، ثم اقرأ القصة بصوت عالٍ");
   const orbAct = act ? "stop" : demo ? "sim" : "mic";
   return `<div class="rtop"><button class="iconbtn back" data-act="home" aria-label="${L("Back", "رجوع")}">${I.back}</button><span class="rtitle" lang="ar">${esc(b.title)}</span>
       <div class="toggles"><button class="tg lf" data-act="listen" ${act ? 'disabled style="opacity:.4"' : ""}>${budAva(r.buddy, true)} ${L(`Listen to ${esc(r.buddy.en)} first`, `استمع إلى ${esc(buddyName(r.buddy, true))} أولًا`)}</button>
@@ -285,8 +291,11 @@ function findHala(book: ShelfBook, tokens: Token[]): void {
   preloadHala();
   unlockHalaOnFirstTap();
   if (!practiceAsked) { practiceAsked = true; void halaClip(practiceSegments()).then((c) => (practice = c)); }
-  const evts = (book as DemoBook).sim ? buildSimScript(book as DemoBook, tokens).evts : [];
-  const h: HalaBook = { book, evts, passage: halaClip(passageSegments(tokens)), sim: halaClip(simSegments(evts)), ready: {} };
+  const sim = (book as DemoBook).sim;
+  const evts = sim ? buildSimScript(book as DemoBook, tokens).evts : [];
+  const passage = halaClip(passageSegments(tokens));
+  // A read without slips is the story itself, word for word: Hala's recording of the story is her read.
+  const h: HalaBook = { book, evts, passage, sim: sim && !Object.keys(sim).length ? passage : halaClip(simSegments(evts)), ready: {} };
   void h.passage.then((c) => (h.ready.passage = c));
   void h.sim.then((c) => (h.ready.sim = c));
   hala = h;
@@ -299,15 +308,15 @@ function halaFor(kind: "passage" | "sim"): HalaClip | null | Promise<HalaClip | 
 const blockedMsg = () => L("Tap ▶ to hear Hala read.", "اضغط ▶ لتسمع هالة تقرأ.");
 
 /**
- * Says one word in the buddy's voice. For a girl buddy that is Hala: from the story's recording,
+ * Says one word in the buddy's voice. For Salma and Ms Huda that is Hala: from the story's recording,
  * the misreads in her demo read, or the practice words. Other buddies, and words Hala never
  * recorded, use the buddy's own voice.
  */
 function sayWord(w: string): void {
   if (!R) return;
   const n = norm(w);
-  const here = R.buddy.kind === "girl" && hala?.book === R.book ? hala : null;
-  const prac = R.buddy.kind === "girl" ? practice : null;
+  const here = halaVoiced(R.buddy) && hala?.book === R.book ? hala : null;
+  const prac = halaVoiced(R.buddy) ? practice : null;
   const spots: [HalaClip | null | undefined, number][] = [
     [prac, prac ? practiceSegments().findIndex((s) => s.replace(PUNCT, "") === w) : -1],
     [here?.ready.passage, here?.ready.passage ? R.tokens.findIndex((t) => t.n === n) : -1],
@@ -344,10 +353,10 @@ async function listenFirst(): Promise<void> {
   const ph = phrasesOf(R.tokens), b = R.buddy;
   const texts = ph.map((p) => p.map((k) => R!.tokens[k].disp).join(" "));
   // The buddy's own recordings first, but only when the whole story has them, so the voice doesn't
-  // change halfway. Else Hala's recording, for a girl buddy (Hala is a girl's voice). It is looked up
+  // change halfway. Else Hala's recording, for Salma or Ms Huda (Hala is a young woman's voice). It is looked up
   // without waiting when already known, so the tap that asked can start it (Safari needs that).
   const deviceOnly = !allRecorded(texts, b);
-  const found = R.sound && deviceOnly && b.kind === "girl" ? halaFor("passage") : null;
+  const found = R.sound && deviceOnly && halaVoiced(b) ? halaFor("passage") : null;
   const clip = found instanceof Promise ? await found : found;
   if (clip && run === listenRun) {
     // Hala reads the whole story; the word she is saying lights up.
@@ -388,7 +397,7 @@ function animateBars(on: boolean): void {
 function startSession(mode: Session["mode"]): void {
   stopSession(true);
   stopListen();
-  session = { mode, finalText: "", interim: "", t0: performance.now(), simTime: 0, timeouts: [], rec: null, memo: new Set(), shown: [] };
+  session = { mode, finalText: "", interim: "", t0: performance.now(), simTime: 0, timeouts: [], rec: null, memo: new Set(), shown: [], seen: [] };
   clearResult();
   if (mode === "live") armTake();
   setScreen("read");
@@ -434,12 +443,14 @@ function stopSession(silent: boolean): void {
     return;
   }
   const res: Result = { score, prev: null, book: R.book, save: R.mode === "demo" ? "demo" : "saving", transcript: text };
+  if (s.mode === "live") res.saidAt = saidAt(s, R.tokens, text);
   R.result = res;
   if (R.mode === "demo") res.prev = 42;
   if (s.mode === "live") void endTake().then((t) => {
     if (R?.result !== res) return freeTake(t);
     res.take = t;
     updateTake();
+    if (t) void decodeTake(t).then((b) => { if (R?.result === res) res.takeBuf = b; });
   });
   else res.take = null;
   setScreen("result");
@@ -620,6 +631,9 @@ function onHeard(my: Session, committed: string, interim: string): void {
   if (session !== my || !R) return;
   my.finalText = committed;
   my.interim = interim;
+  // When each word showed up: how long ago it was said, for playing it back on the result page.
+  const n = tokenizeTranscript(committed + " " + interim).length, now = performance.now();
+  for (let i = my.seen.length; i < n; i++) my.seen[i] = now;
   onTranscript();
   // Last word reached and read right: finish now rather than wait for the recogniser to settle.
   const ops = align(R.tokens, tokenizeTranscript(committed + " " + interim));
@@ -723,7 +737,7 @@ const bidiIf = (s: string) => (getLang() === "ar" ? esc(s) : bidi(esc(s)));
 const outcomeOf = (res: Result) => readOutcome(res.score.accuracy, res.score.wcpm, res.book.benchmark_wcpm);
 const starsOf = (res: Result) => ({ good: 3, warn: 2, crit: 1 })[outcomeOf(res)];
 
-function kidCard(e: ReadError): string {
+function kidCard(e: ReadError, res: Result): string {
   const k: ErrorCategory = e.cat;
   const pair = PAIRS[(e.a ?? "") + (e.b ?? "")] ?? PAIRS[(e.b ?? "") + (e.a ?? "")];
   const right = pair ? pair[0] : e.ref, wrong = pair ? pair[1] : e.said ?? "";
@@ -739,7 +753,13 @@ function kidCard(e: ReadError): string {
   };
   const sym = e.a ?? SYM[k] ?? "؟";
   return `<div class="pair"><span class="lt" lang="ar">${esc(sym)}</span><div class="what"><b>${T[k][0]}</b><span>${bidiIf(T[k][1])}</span></div>
-    <div class="say2">${right ? `<button class="right" data-act="sayw" data-w="${esc(right)}" lang="ar">${I.speaker}${esc(right)}</button>` : ""}${wrong && k !== "omission" ? `<button data-act="sayw" data-w="${esc(wrong)}" lang="ar">${I.speaker}${esc(wrong)}</button>` : ""}</div></div>`;
+    <div class="say2">${right ? `<button class="right" data-act="sayw" data-w="${esc(right)}" lang="ar">${I.speaker}${esc(right)}</button>` : ""}${wrong && k !== "omission" ? `<button data-act="sayw" data-w="${esc(wrong)}" lang="ar">${I.speaker}${esc(wrong)}</button>` : ""}${k !== "omission" && spanOf(res, e.k) ? `<button class="you" data-act="cmpme" data-k="${e.k}">${I.mic}${L("You", "أنت")}</button>` : ""}</div></div>`;
+}
+
+/** Up to three slips to practise, one of each kind. */
+function cardsHtml(res: Result): string {
+  const seen = new Set<string>();
+  return res.score.errors.filter((e) => { const k = e.cat + (e.a ?? ""); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 3).map((e) => kidCard(e, res)).join("");
 }
 
 function saveStatusHtml(res: Result): string {
@@ -755,8 +775,7 @@ function resultHtml(): string {
   const name = kidName();
   const title = { good: L(`Level up! Amazing reading, ${name}.`, `قراءة رائعة يا ${name}!`), warn: L(`Great reading, ${name}!`, `قراءة رائعة يا ${name}!`), crit: L("Nice effort! Let's practise together.", "محاولة جميلة! لنتدرّب معًا.") }[out];
   const frac = Math.min(1, s.wcpm / res.book.benchmark_wcpm), C = 2 * Math.PI * 78;
-  const seen = new Set<string>();
-  const cards = s.errors.filter((e) => { const k = e.cat + (e.a ?? ""); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 3).map(kidCard).join("");
+  const cards = cardsHtml(res);
   const delta = res.prev != null ? wpm - Math.round(res.prev) : null;
   return `<div class="confetti" id="confetti" aria-hidden="true"></div>
   <div class="rtop"><button class="iconbtn back" data-act="home" aria-label="${L("Back", "رجوع")}">${I.back}</button><span class="rtitle" lang="ar">${esc(res.book.title)}</span>
@@ -777,7 +796,7 @@ function resultHtml(): string {
       ${quizInvite(res)}
       <h4>${cards ? L("Sounds to polish", "أصوات لنُتقنها") : L("A perfect read!", "قراءة مثالية!")}</h4>
       <p>${cards ? L("Tap to hear each one. The green one is how the story says it.", "اضغط لتسمع كل واحدة. الخضراء هي كما في القصة.") : L("Not a single slip. Ready for the next book.", "ولا خطأ واحد. أنت جاهز للكتاب التالي.")}</p>
-      ${cards}
+      <div id="cards">${cards}</div>
       <div class="resbtns"><button class="go" data-act="${R!.mode === "demo" ? "sim" : "again"}">${L("Read again", "اقرأ مجددًا")}</button>
         ${R!.mode === "demo"
           ? `<a class="go ghost" href="#/signup">${L("Set up your own class", "أنشئ صفّك")} ${ARW()}</a>`
@@ -816,11 +835,41 @@ const firstRight = (res: Result) => (res.quiz ? quizRight(res.book.quiz, res.qui
 const buddySays = (text: string) => { if (R?.sound) void speak(text, R.buddy); };
 
 /* ---------------- the child's own recording ---------------- */
+/** When each word of the story was said, from the listener's word times or when each word showed up. */
+function saidAt(s: Session, tokens: Token[], text: string): ([number, number] | null)[] {
+  const hyp = tokenizeTranscript(text);
+  const timed = s.rec && "words" in s.rec ? (s.rec as { words(): { w: string; s: number; e: number }[] }).words() : null;
+  const times = wordTimes(hyp.length, timed, s.seen);
+  const out: ([number, number] | null)[] = tokens.map(() => null);
+  for (const o of align(tokens, hyp)) if ((o.type === "ok" || o.type === "sub") && times[o.hi]) out[o.k] = times[o.hi];
+  return out;
+}
+
+/** Decodes the recording, so a single word can be played from it. Null where the device can't. */
+async function decodeTake(t: Take): Promise<AudioBuffer | null> {
+  try { return await primeAudio().decodeAudioData(await t.blob.arrayBuffer()); } catch { return null; }
+}
+
+/** Where word k is in the recording, in seconds, padded a little so the whole word is heard. */
+function spanOf(res: Result, k: number): [number, number] | null {
+  const w = res.saidAt?.[k], t = res.take;
+  if (!w || !t) return null;
+  const a = Math.max(0, (w[0] - t.at) / 1000 - 0.12), b = (w[1] - t.at) / 1000 + 0.15;
+  return b > a && a < (res.takeBuf?.duration ?? t.seconds) ? [a, b] : null;
+}
+
+/** States for the passage on the result page: green right, red misread, striped skipped. */
+function resultStates(res: Result): WordState[] {
+  const s = res.score;
+  return finalStates(R!.tokens, s.reached, s.errors).map((st, k) => (st.cls || k >= s.reached ? st : { cls: "ok" }));
+}
+
 function takeHtml(res: Result): string {
   const t = res.take;
   if (!t) return "";
-  const playing = !!hearMeAudio && !hearMeAudio.paused;
-  const hear = `<button class="go sm ghost" data-act="hearme" aria-pressed="${playing}">${playing ? I.stop : I.play} ${playing ? L("Stop", "إيقاف") : L("Play", "تشغيل")}</button>`;
+  const me = playing === "me", right = playing === "right";
+  const hear = `<button class="go sm ghost" data-act="hearme" aria-pressed="${me}">${me ? I.stop : I.play} ${me ? L("Stop", "إيقاف") : L("My reading", "قراءتي")}</button>
+    <button class="go sm ghost" data-act="hearright" aria-pressed="${right}">${right ? I.stop : I.play} ${right ? L("Stop", "إيقاف") : L("The right way", "القراءة الصحيحة")}</button>`;
   const days = R?.recordings?.days;
   let send = "";
   if (R?.mode === "student" && days && res.readId) {
@@ -834,31 +883,139 @@ function takeHtml(res: Result): string {
       : L(`If you send it, only your teacher can hear it. It is deleted after ${days} days.`, `إذا أرسلتها فلن يسمعها إلا معلّمتك، وتُحذف بعد ${days} يومًا.`)
     : L("Only you can hear it, on this device.", "لا يسمعها غيرك، على هذا الجهاز فقط.");
   return `<div class="qinvite take"><span class="qi">${I.ear}</span><div><b>${L("Hear yourself read", "اسمع قراءتك")}</b><span>${note}</span></div>
-    <div class="tbtns">${hear}${send}</div></div>`;
+    <div class="tbtns">${hear}${send}</div>
+    <div class="cmp"><p>${L("Tap any word: first you hear yourself, then the right way. Did Talaqa hear you right?", "اضغط أي كلمة: تسمع نفسك أولًا، ثم القراءة الصحيحة. هل سمعتك «طلاقة» جيدًا؟")}</p>
+    <div class="cmpage" id="cmpPassage" lang="ar">${wordsHtml(R!.tokens, resultStates(res), R!.harakat, true, "cmpw")}</div></div></div>`;
 }
 
 function updateTake(): void {
   const el = $("take");
   if (el && R?.result && R.screen === "result") el.innerHTML = takeHtml(R.result);
+  const c = $("cards");
+  if (c && R?.result && R.screen === "result") c.innerHTML = cardsHtml(R.result);
 }
 
-let hearMeAudio: HTMLAudioElement | null = null;
-function hearMe(): void {
-  const t = R?.result?.take;
-  if (!t) return;
-  if (hearMeAudio && !hearMeAudio.paused) return stopHearMe();
-  stopSpeaking();
-  unlockSpeech(); // puts iPhone audio back on the speaker after the microphone
-  hearMeAudio = new Audio(t.url);
-  hearMeAudio.onended = hearMeAudio.onpause = () => updateTake();
-  void hearMeAudio.play().catch(() => toast(L("This device can't play the recording.", "لا يستطيع هذا الجهاز تشغيل التسجيل.")));
+/* Playing the recording, all of it or one word, and the right way, with the word being said lit up. */
+let playing: "me" | "right" | null = null;
+let stopPlaying: (() => void) | null = null;
+const cmpWords = () => document.querySelectorAll<HTMLElement>("#cmpPassage .w");
+const lightCmp = (k: number) => cmpWords().forEach((e, i) => e.classList.toggle("cur", i === k));
+
+function stopHearMe(): void {
+  const f = stopPlaying;
+  stopPlaying = null;
+  playing = null;
+  f?.();
+  lightCmp(-1);
   updateTake();
 }
-function stopHearMe(): void {
-  const a = hearMeAudio;
-  hearMeAudio = null;
-  if (a) { a.onended = a.onpause = null; a.pause(); }
+
+/** Plays the recording from `from` to `to` seconds (all of it by default); `onEnd` when it played through. */
+function playTake(res: Result, o: { from?: number; to?: number; onTime?: (t: number) => void; onEnd?: () => void } = {}): boolean {
+  const t = res.take;
+  if (!t) return false;
+  stopSpeaking();
+  unlockSpeech(); // puts iPhone audio back on the speaker after the microphone
+  let over = false, raf = 0;
+  const finish = (played: boolean) => {
+    if (over) return;
+    over = true;
+    cancelAnimationFrame(raf);
+    if (stopPlaying === stop) stopPlaying = null;
+    if (played) o.onEnd?.();
+  };
+  let stop: () => void;
+  const buf = res.takeBuf;
+  if (buf) {
+    const ctx = primeAudio(), src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.connect(ctx.destination);
+    const from = o.from ?? 0, to = Math.min(o.to ?? buf.duration, buf.duration), t0 = ctx.currentTime;
+    src.onended = () => finish(true);
+    src.start(0, from, Math.max(0.05, to - from));
+    const tick = () => { if (over) return; o.onTime?.(from + ctx.currentTime - t0); raf = requestAnimationFrame(tick); };
+    raf = requestAnimationFrame(tick);
+    stop = () => { src.onended = null; try { src.stop(); } catch { /* stopped */ } finish(false); };
+  } else {
+    // Not decoded (yet): the browser's player, which can seek in most recordings.
+    const a = new Audio(t.url);
+    const from = o.from ?? 0;
+    a.currentTime = from;
+    a.onended = () => finish(true);
+    const tick = () => {
+      if (over) return;
+      o.onTime?.(a.currentTime);
+      if (o.to !== undefined && a.currentTime >= o.to) { a.pause(); return finish(true); }
+      raf = requestAnimationFrame(tick);
+    };
+    void a.play().then(() => { raf = requestAnimationFrame(tick); }, () => { toast(L("This device can't play the recording.", "لا يستطيع هذا الجهاز تشغيل التسجيل.")); finish(false); });
+    stop = () => { a.onended = null; a.pause(); finish(false); };
+  }
+  stopPlaying = stop;
+  return true;
+}
+
+function hearMe(): void {
+  const res = R?.result;
+  if (!res?.take) return;
+  if (playing === "me") return stopHearMe();
+  stopHearMe();
+  const spans = R!.tokens.map((_, k) => spanOf(res, k));
+  if (!playTake(res, {
+    onTime: (t) => { let k = -1; spans.forEach((sp, i) => { if (sp && t >= sp[0] + 0.1 && t <= sp[1]) k = i; }); lightCmp(k); },
+    onEnd: () => { playing = null; lightCmp(-1); updateTake(); },
+  })) return;
+  playing = "me";
   updateTake();
+}
+
+/** The whole story read the right way: Hala's recording, else the buddy's voice phrase by phrase. */
+async function hearRight(): Promise<void> {
+  if (!R?.result) return;
+  if (playing === "right") return stopHearMe();
+  stopHearMe();
+  unlockSpeech();
+  unlockHala();
+  playing = "right";
+  updateTake();
+  let stopped = false;
+  stopPlaying = () => { stopped = true; stopHala(); stopSpeaking(); };
+  const end = () => { if (stopped) return; stopPlaying = null; playing = null; lightCmp(-1); updateTake(); };
+  const found = halaFor("passage"), clip = found instanceof Promise ? await found : found;
+  if (stopped) return;
+  if (clip) {
+    let cur = -1;
+    const p = playHala(clip, { onTime: (t) => { let k = cur; while (k + 1 < clip.times.length && clip.times[k + 1][0] <= t + 0.05) k++; if (k !== cur) lightCmp(cur = k); } });
+    await p.done;
+    return end();
+  }
+  const ph = phrasesOf(R.tokens);
+  for (const p of ph) {
+    if (stopped || !R) return;
+    lightCmp(p[0]);
+    if (!(await speak(p.map((k) => R!.tokens[k].disp).join(" "), R.buddy))) break;
+  }
+  end();
+}
+
+/** One word: how the child said it, then the right way. `meOnly` plays just the child's. */
+function compareWord(k: number, meOnly = false): void {
+  const res = R?.result, tok = R?.tokens[k];
+  if (!res || !tok) return;
+  stopHearMe();
+  const word = tok.disp.replace(PUNCT, "");
+  const sp = spanOf(res, k);
+  const right = () => { lightCmp(k); sayWord(word); setTimeout(() => lightCmp(-1), 900); };
+  if (!sp) {
+    const skipped = res.score.errors.some((e) => e.k === k && e.said === undefined);
+    toast(skipped ? L("Talaqa didn't hear this word. Here it is, the right way.", "لم تسمع «طلاقة» هذه الكلمة. هذه هي القراءة الصحيحة.")
+      : k >= res.score.reached ? L("You didn't get this far. Here it is, the right way.", "لم تصل إلى هنا. هذه هي القراءة الصحيحة.")
+      : L("Talaqa can't find this word in your recording. Here it is, the right way.", "لم تجد «طلاقة» هذه الكلمة في تسجيلك. هذه هي القراءة الصحيحة."));
+    if (!meOnly) right();
+    return;
+  }
+  lightCmp(k);
+  playTake(res, { from: sp[0], to: sp[1], onEnd: () => { lightCmp(-1); if (!meOnly) setTimeout(right, 250); } });
 }
 
 async function sendTake(res: Result): Promise<void> {
@@ -1057,6 +1214,9 @@ export const readerActions: Record<string, (a: HTMLElement) => void> = {
   qreread: () => { stopSpeaking(); if (!R) return; clearResult(); setScreen("read"); prepareListener(); },
   retrySave: () => { if (R?.result) void saveRead(R.result); },
   hearme: () => hearMe(),
+  hearright: () => void hearRight(),
+  cmpw: (a) => compareWord(Number(a.dataset.k)),
+  cmpme: (a) => compareWord(Number(a.dataset.k), true),
   sendtake: () => { if (R?.result) void sendTake(R.result); },
   signout: () => { const f = R?.onSignOut; stopAll(); closeModal(); f?.(); },
 };
